@@ -4,7 +4,7 @@
 // Configuration
 const CONFIG = {
     // TODO: Add your OpenWeather API key here
-    API_KEY: '', // Leave blank for now - add your API key from https://openweathermap.org/api
+    API_KEY: '8d2c463d2e1b9f28ee20ee8ebc2686e0', // Leave blank for now - add your API key from https://openweathermap.org/api
     API_BASE_URL: 'https://api.openweathermap.org/data/2.5/forecast',
     FORECAST_DAYS: 5, // Number of days to show in forecast
 };
@@ -79,18 +79,8 @@ async function fetchWeatherForAllCities() {
         renderWeatherDisplay();
         return;
     }
+
     
-    // Check if API key is configured
-    if (!CONFIG.API_KEY) {
-        renderWeatherDisplay(true);
-        return;
-    }
-    
-    // TODO: Implement actual API calls when API key is added
-    // For now, show placeholder with API integration instructions
-    renderWeatherDisplay(true);
-    
-    /* UNCOMMENT THIS SECTION WHEN API KEY IS ADDED:
     
     try {
         const weatherPromises = cities.map(city => fetchWeatherForCity(city));
@@ -101,7 +91,6 @@ async function fetchWeatherForAllCities() {
         alert('Failed to fetch weather data. Please try again.');
     }
     
-    */
 }
 
 // Fetch weather for a single city
