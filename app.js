@@ -1,22 +1,27 @@
-// Weather Planning App
-// Simple and easy to edit structure
 
-// Configuration
 const CONFIG = {
-    // TODO: Add your OpenWeather API key here
-    API_KEY: '8d2c463d2e1b9f28ee20ee8ebc2686e0', // Leave blank for now - add your API key from https://openweathermap.org/api
-    API_BASE_URL: 'https://api.openweathermap.org/data/2.5/forecast',
-    FORECAST_DAYS: 5, // Number of days to show in forecast
+    API_KEY: '8d2c463d2e1b9f28ee20ee8ebc2686e0',
+//    API_BASE_URL: 'https://api.openweathermap.org/data/2.5/forecast',
+    API_BASE_URL: 'https://api.openweathermap.org/data/3.0/onecall/day_summary',
+    FORECAST_DAYS: 1, // Number of days to show in forecast
 };
 
-// State management
 let cities = [];
+// Each city will have: { name, date, days }
 
 // DOM Elements
 const cityInput = document.getElementById('cityInput');
 const addCityBtn = document.getElementById('addCityBtn');
 const cityList = document.getElementById('cityList');
 const weatherDisplay = document.getElementById('weatherDisplay');
+let dateInput = document.getElementById('dateInput');
+
+
+// Remove old global date picker if present
+const oldDateInput = document.getElementById('dateInput');
+if (oldDateInput && oldDateInput.parentNode) {
+    oldDateInput.parentNode.removeChild(oldDateInput);
+}
 
 // Initialize app
 function init() {
@@ -33,27 +38,26 @@ function init() {
 // Handle adding a city
 function handleAddCity() {
     const cityName = cityInput.value.trim();
-    
     if (!cityName) {
         alert('Please enter a city name');
         return;
     }
-    
-    if (cities.includes(cityName)) {
+    if (cities.some(c => c.name === cityName)) {
         alert('City already added');
         return;
     }
-    
-    cities.push(cityName);
+    // Default date: today, default days: 5
+    const today = new Date();
+    const defaultDate = today.toISOString().split('T')[0];
+    cities.push({ name: cityName, date: defaultDate, days: 5 });
     cityInput.value = '';
-    
     renderCityList();
     fetchWeatherForAllCities();
 }
 
 // Handle removing a city
 function handleRemoveCity(cityName) {
-    cities = cities.filter(city => city !== cityName);
+    cities = cities.filter(city => city.name !== cityName);
     renderCityList();
     fetchWeatherForAllCities();
 }
@@ -64,74 +68,120 @@ function renderCityList() {
         cityList.innerHTML = '';
         return;
     }
-    
-    cityList.innerHTML = cities.map(city => `
+    cityList.innerHTML = cities.map((city, idx) => {
+        // Min/max for date
+        const minDate = '1979-01-02';
+        const today = new Date();
+        const maxDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+        maxDate.setFullYear(maxDate.getFullYear() + 1, maxDate.getMonth() + 6);
+        const maxDateStr = maxDate.toISOString().split('T')[0];
+        return `
         <div class="city-tag">
-            <span>${city}</span>
-            <button class="btn btn-remove" onclick="handleRemoveCity('${city}')">×</button>
+            <span>${city.name}</span>
+            <input type="date" min="${minDate}" max="${maxDateStr}" value="${city.date}" onchange="handleCityDateChange('${city.name}', this.value)">
+            <input type="number" min="1" max="7" value="${city.days}" style="width:50px;" onchange="handleCityDaysChange('${city.name}', this.value)">
+            <button class="btn btn-remove" onclick="handleRemoveCity('${city.name}')">×</button>
         </div>
-    `).join('');
+        `;
+    }).join('');
 }
 
-// Fetch weather for all cities
+// Expose handlers for date/days change
+window.handleCityDateChange = function(cityName, newDate) {
+    const city = cities.find(c => c.name === cityName);
+    if (city) {
+        city.date = newDate;
+        fetchWeatherForAllCities();
+    }
+}
+window.handleCityDaysChange = function(cityName, newDays) {
+    const city = cities.find(c => c.name === cityName);
+    if (city) {
+        city.days = Math.max(1, Math.min(7, parseInt(newDays)));
+        renderCityList(); // update input value
+        fetchWeatherForAllCities();
+    }
+}
+
+// Fetch weather for all cities (each with its own date/days)
 async function fetchWeatherForAllCities() {
     if (cities.length === 0) {
         renderWeatherDisplay();
         return;
     }
-
-    
-    
     try {
-        const weatherPromises = cities.map(city => fetchWeatherForCity(city));
+        const weatherPromises = cities.map(city => fetchWeatherForCity(city.name, city.date, city.days));
         const weatherData = await Promise.all(weatherPromises);
         renderWeatherDisplay(false, weatherData);
     } catch (error) {
         console.error('Error fetching weather:', error);
         alert('Failed to fetch weather data. Please try again.');
     }
-    
 }
 
-// Fetch weather for a single city
-async function fetchWeatherForCity(cityName) {
-    const url = `${CONFIG.API_BASE_URL}?q=${encodeURIComponent(cityName)}&appid=${CONFIG.API_KEY}&units=metric`;
-    
-    const response = await fetch(url);
-    
-    if (!response.ok) {
-        throw new Error(`Failed to fetch weather for ${cityName}`);
-    }
-    
-    const data = await response.json();
-    return processWeatherData(cityName, data);
-}
+// Fetch weather for a single city (get coordinates, then fetch day_summary for N days)
+async function fetchWeatherForCity(cityName, startDate, days) {
+    // 1. Get coordinates from geocoding API
+    const geoUrl = `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(cityName)}&limit=1&appid=${CONFIG.API_KEY}`;
+    const geoResp = await fetch(geoUrl);
+    if (!geoResp.ok) throw new Error(`Failed to fetch coordinates for ${cityName}`);
+    const geoData = await geoResp.json();
+    if (!geoData[0]) throw new Error(`No coordinates found for ${cityName}`);
+    const { lat, lon } = geoData[0];
 
-// Process raw API data into usable format
-function processWeatherData(cityName, data) {
-    // OpenWeather API returns forecast in 3-hour intervals
-    // Group by day and get one forecast per day
-    const dailyForecasts = [];
-    const processedDates = new Set();
-    
-    for (const item of data.list) {
-        const date = new Date(item.dt * 1000);
-        const dateString = date.toLocaleDateString();
-        
-        if (!processedDates.has(dateString) && dailyForecasts.length < CONFIG.FORECAST_DAYS) {
-            processedDates.add(dateString);
-            dailyForecasts.push({
-                date: date,
-                temp: Math.round(item.main.temp),
-                description: item.weather[0].description,
-                icon: item.weather[0].icon
-            });
+    // 2. Fetch day_summary for the selected date and following N-1 days
+    const allForecasts = [];
+    let dateObj = new Date(startDate);
+    for (let i = 0; i < days; i++) {
+        const dateStr = dateObj.toISOString().split('T')[0];
+        const url = `${CONFIG.API_BASE_URL}?lat=${lat}&lon=${lon}&date=${dateStr}&appid=${CONFIG.API_KEY}`;
+        const response = await fetch(url);
+        if (response.ok) {
+            const data = await response.json();
+            const processed = processWeatherData(cityName, data, dateStr);
+            if (processed.forecasts.length > 0) {
+                // Attach the date to each forecast
+                processed.forecasts.forEach(f => f.date = new Date(dateStr));
+                allForecasts.push(...processed.forecasts);
+            }
         }
+        dateObj.setDate(dateObj.getDate() + 1);
     }
-    
     return {
         city: cityName,
-        forecasts: dailyForecasts
+        forecasts: allForecasts
+    };
+}
+
+// Process One Call 3.0 day_summary data into usable format
+function processWeatherData(cityName, data, date) {
+    // The API returns temperature, humidity, etc. with sub-keys for morning, afternoon, evening, night
+    const intervals = ['morning', 'afternoon', 'evening', 'night'];
+    const forecasts = intervals.map(interval => {
+        // Temperature
+        const temp = data.temperature && data.temperature[interval] !== undefined ? data.temperature[interval] : null;
+        // Humidity
+        const humidity = data.humidity && data.humidity[interval] !== undefined ? data.humidity[interval] : null;
+        // Cloud cover
+        const cloud = data.cloud_cover && data.cloud_cover[interval] !== undefined ? data.cloud_cover[interval] : null;
+        // Pressure
+        const pressure = data.pressure && data.pressure[interval] !== undefined ? data.pressure[interval] : null;
+        // Wind (max for the day)
+        const wind = data.wind && data.wind.max ? data.wind.max : null;
+        if (temp === null && humidity === null && cloud === null && pressure === null) return null;
+        return {
+            date: new Date(date),
+            interval,
+            temp: temp !== null ? Math.round(temp - 273.15) : null, // Convert from Kelvin to Celsius
+            humidity,
+            cloud,
+            pressure,
+            wind
+        };
+    }).filter(Boolean);
+    return {
+        city: cityName,
+        forecasts
     };
 }
 
@@ -187,24 +237,54 @@ function renderSampleWeatherCards() {
     `).join('');
 }
 
-// Render a single city weather card
+// Render a single city weather card for selected date and intervals
 function renderCityWeatherCard(cityWeather) {
-    const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    
-    return `
-        <div class="city-weather-card">
-            <h2>${cityWeather.city}</h2>
-            <div class="forecast-grid">
-                ${cityWeather.forecasts.map(forecast => `
+    if (!cityWeather.forecasts || cityWeather.forecasts.length === 0) {
+        return `
+            <div class="city-weather-card">
+                <h2>${cityWeather.city}</h2>
+                <div class="forecast-grid">
                     <div class="day-forecast">
-                        <div class="day">${daysOfWeek[forecast.date.getDay()]}</div>
-                        <div class="temp">${forecast.temp}°C</div>
-                        <div class="description">${forecast.description}</div>
+                        <div class="description">No data available for this date.</div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    // Group forecasts by date
+    const grouped = {};
+    cityWeather.forecasts.forEach(f => {
+        const dateStr = f.date.toISOString().split('T')[0];
+        if (!grouped[dateStr]) grouped[dateStr] = [];
+        grouped[dateStr].push(f);
+    });
+    const intervalLabels = {
+        morning: 'Morning',
+        afternoon: 'Afternoon',
+        evening: 'Evening',
+        night: 'Night'
+    };
+        return `
+            <div class="city-weather-card">
+                <h2>${cityWeather.city}</h2>
+                <div class="forecast-grid" style="display:flex;gap:20px;overflow-x:auto;">
+                ${Object.entries(grouped).map(([date, intervals]) => `
+                    <div class="day-forecast" style="min-width:160px;background:#f7f7f7;color:#333;">
+                        <div class="day" style="font-weight:bold;margin-bottom:8px;">${date}</div>
+                        ${['morning','afternoon','evening','night'].map(interval => {
+                                const f = intervals.find(x => x.interval === interval);
+                            return f ? `
+                                    <div style="margin-bottom:10px;">
+                                    <div style="font-weight:600;">${intervalLabels[interval]}</div>
+                                    <div>${f.temp !== null ? f.temp + '°C' : 'N/A'}</div>
+                        </div>
+                            ` : '';
+                    }).join('')}
                     </div>
                 `).join('')}
+                </div>
             </div>
-        </div>
-    `;
+        `;
 }
 
 // Initialize the app when DOM is loaded
