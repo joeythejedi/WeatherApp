@@ -131,28 +131,37 @@ async function fetchWeatherForCity(cityName, startDate, days) {
     if (!geoData[0]) throw new Error(`No coordinates found for ${cityName}`);
     const { lat, lon } = geoData[0];
 
-    // 2. Fetch current weather (One Call API)
+    // 2. Fetch current and daily weather (One Call API)
     const oneCallUrl = `https://api.openweathermap.org/data/3.0/onecall?lat=${lat}&lon=${lon}&appid=${CONFIG.API_KEY}`;
     let currentWeather = null;
+    let dailyWeatherArray = [];
     try {
         const oneCallResp = await fetch(oneCallUrl);
         if (oneCallResp.ok) {
             const oneCallData = await oneCallResp.json();
-            console.log('One Call API data for', cityName, oneCallData);
+            // Current weather
             if (oneCallData.current && oneCallData.current.weather && oneCallData.current.weather[0]) {
                 currentWeather = {
                     icon: oneCallData.current.weather[0].icon,
                     condition: oneCallData.current.weather[0].main
                 };
-                console.log('Current weather for', cityName, currentWeather);
-            } else {
-                console.log('No current weather found for', cityName);
             }
-        } else {
-            console.log('One Call API response not ok for', cityName, oneCallResp.status);
+            // Daily weather (all days)
+            if (oneCallData.daily && oneCallData.daily.length > 0) {
+                dailyWeatherArray = oneCallData.daily.map(day => {
+                    return {
+                        dt: day.dt,
+                        icon: day.weather && day.weather[0] ? day.weather[0].icon : null,
+                        condition: day.weather && day.weather[0] ? day.weather[0].main : '',
+                        description: day.weather && day.weather[0] ? day.weather[0].description : '',
+                        summary: day.summary || '',
+                        temp: day.temp && day.temp.day ? Math.round(day.temp.day - 273.15) : null
+                    };
+                });
+            }
         }
     } catch (e) {
-        console.error('Error fetching current weather for', cityName, e);
+        console.error('Error fetching current/daily weather for', cityName, e);
     }
 
     // 3. Fetch day_summary for the selected date and following N-1 days
@@ -176,7 +185,8 @@ async function fetchWeatherForCity(cityName, startDate, days) {
     return {
         city: cityName,
         forecasts: allForecasts,
-        currentWeather
+        currentWeather,
+        dailyWeatherArray
     };
 }
 
@@ -269,7 +279,8 @@ function renderCityWeatherCard(cityWeather) {
     // Use template for weather card
     const cardTemplate = document.getElementById('weather-card-template');
     const card = cardTemplate.content.cloneNode(true);
-    card.querySelector('.city-name').textContent = cityWeather.city;
+    // Capitalize first letter of each word in city name
+    card.querySelector('.city-name').textContent = cityWeather.city.replace(/\b\w/g, c => c.toUpperCase());
     // Current weather
     const currentWeatherDiv = card.querySelector('.current-weather');
     currentWeatherDiv.innerHTML = '';
@@ -281,6 +292,7 @@ function renderCityWeatherCard(cityWeather) {
         current.querySelector('.weather-condition').textContent = cityWeather.currentWeather.condition;
         currentWeatherDiv.appendChild(current);
     }
+    // Remove dailyWeatherDiv usage; instead, inject daily weather into each day card below the date
     // Forecasts
     const forecastGrid = card.querySelector('.forecast-grid');
     forecastGrid.innerHTML = '';
@@ -306,7 +318,67 @@ function renderCityWeatherCard(cityWeather) {
         Object.entries(grouped).forEach(([date, intervals]) => {
             const dayTemplate = document.getElementById('day-forecast-template');
             const dayCard = dayTemplate.content.cloneNode(true);
-            dayCard.querySelector('.day').textContent = date;
+            // Format date as DD/MM/YYYY
+            const [yyyy, mm, dd] = date.split('-');
+            const formattedDate = `${dd}/${mm}/${yyyy}`;
+            dayCard.querySelector('.day').textContent = formattedDate;
+
+            // Inject daily weather for this date under the date, with horizontal lines above and below
+            if (cityWeather.dailyWeatherArray && cityWeather.dailyWeatherArray.length > 0) {
+                const match = cityWeather.dailyWeatherArray.find(dw => {
+                    const dwDate = new Date(dw.dt * 1000).toISOString().split('T')[0];
+                    return dwDate === date;
+                });
+                if (match) {
+                    const dayElem = dayCard.querySelector('.day');
+                    // Add horizontal line after date
+                    const hrTop = document.createElement('hr');
+                    hrTop.className = 'daily-weather-separator';
+                    dayElem.parentNode.insertBefore(hrTop, dayElem.nextSibling);
+                    // Daily weather content
+                    const dailyDiv = document.createElement('div');
+                    dailyDiv.className = 'daily-weather-day';
+                    const iconImg = document.createElement('img');
+                    iconImg.src = `https://openweathermap.org/img/wn/${match.icon}@2x.png`;
+                    iconImg.alt = match.description || match.condition;
+                    iconImg.className = 'weather-icon';
+                    iconImg.style.width = '40px';
+                    iconImg.style.height = '40px';
+                    dailyDiv.appendChild(iconImg);
+                    const condSpan = document.createElement('span');
+                    condSpan.textContent = ' ' + match.condition;
+                    condSpan.className = 'weather-condition';
+                    dailyDiv.appendChild(condSpan);
+                         // Show summary or description, inserting 'weather' after 'partly cloudy' if present
+                         if (match.summary) {
+                             let summaryText = match.summary;
+                             summaryText = summaryText.replace(/partly cloudy(?! weather)/i, 'partly cloudy weather');
+                             const summaryDiv = document.createElement('div');
+                             summaryDiv.className = 'weather-summary';
+                             summaryDiv.textContent = summaryText;
+                             dailyDiv.appendChild(summaryDiv);
+                         } else if (match.description) {
+                             let descText = match.description;
+                             descText = descText.replace(/partly cloudy(?! weather)/i, 'partly cloudy weather');
+                             const descDiv = document.createElement('div');
+                             descDiv.className = 'weather-description';
+                             descDiv.textContent = descText;
+                             dailyDiv.appendChild(descDiv);
+                         }
+                    if (match.temp !== null) {
+                        const tempDiv = document.createElement('div');
+                        tempDiv.className = 'weather-temp';
+                        tempDiv.textContent = 'Overall: ' + match.temp + '°C';
+                        dailyDiv.appendChild(tempDiv);
+                    }
+                    dayElem.parentNode.insertBefore(dailyDiv, hrTop.nextSibling);
+                    // Add horizontal line after daily weather
+                    const hrBottom = document.createElement('hr');
+                    hrBottom.className = 'daily-weather-separator';
+                    dayElem.parentNode.insertBefore(hrBottom, dailyDiv.nextSibling);
+                }
+            }
+
             const intervalsDiv = dayCard.querySelector('.intervals');
             intervalsDiv.innerHTML = '';
             ['morning','afternoon','evening','night'].forEach(interval => {
