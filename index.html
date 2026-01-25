@@ -1,3 +1,6 @@
+<!-- display for the app -->
+
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -26,6 +29,33 @@
                 <p class="placeholder-text">Add a city to start viewing weather forecasts</p>
             </div>
         </section>
+
+        <!-- Templates for weather cards -->
+        <template id="weather-card-template">
+            <div class="city-weather-card">
+                <h2 class="city-name"></h2>
+                <div class="current-weather"></div>
+                <div class="forecast-grid"></div>
+            </div>
+        </template>
+        <template id="current-weather-template">
+            <div class="current-weather">
+                <img class="weather-icon" width="48" height="48" alt="Weather icon">
+                <span class="weather-condition"></span>
+            </div>
+        </template>
+        <template id="day-forecast-template">
+            <div class="day-forecast">
+                <div class="day"></div>
+                <div class="intervals"></div>
+            </div>
+        </template>
+        <template id="interval-template">
+            <div class="interval">
+                <div class="interval-label"></div>
+                <div class="interval-temp"></div>
+            </div>
+        </template>
     </div>
 
     <script src="app.js"></script>
