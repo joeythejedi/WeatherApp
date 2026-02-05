@@ -1,124 +1,252 @@
 //logic for the app
 
-
 const CONFIG = {
     API_KEY: '8d2c463d2e1b9f28ee20ee8ebc2686e0',
-//    API_BASE_URL: 'https://api.openweathermap.org/data/2.5/forecast',
     API_BASE_URL: 'https://api.openweathermap.org/data/3.0/onecall/day_summary',
-    FORECAST_DAYS: 1, // Number of days to show in forecast
+    BACKEND_URL: 'http://localhost:3000/api', // Backend API URL
+    USE_BACKEND: true, // Set to true when backend is running
 };
 
-let cities = [];
-// Each city will have: { name, date, days }
+// Trip state - now represents ONE continuous trip
+let trip = {
+    startDate: null,
+    cities: [] // Each city: { name, startDate, days, endDate }
+};
 
-// DOM Elements
-const cityInput = document.getElementById('cityInput');
-const addCityBtn = document.getElementById('addCityBtn');
-const cityList = document.getElementById('cityList');
-const weatherDisplay = document.getElementById('weatherDisplay');
-let dateInput = document.getElementById('dateInput');
-
-
-// Remove old global date picker if present
-const oldDateInput = document.getElementById('dateInput');
-if (oldDateInput && oldDateInput.parentNode) {
-    oldDateInput.parentNode.removeChild(oldDateInput);
-}
+// DOM Elements (initialized in init)
+let cityInput, addCityBtn, cityList, weatherDisplay, tripStartDate, cityDays, tripSummary, cityInputSection;
 
 // Initialize app
 function init() {
+    // Get DOM elements
+    cityInput = document.getElementById('cityInput');
+    addCityBtn = document.getElementById('addCityBtn');
+    cityList = document.getElementById('cityList');
+    weatherDisplay = document.getElementById('weatherDisplay');
+    tripStartDate = document.getElementById('tripStartDate');
+    cityDays = document.getElementById('cityDays');
+    tripSummary = document.getElementById('tripSummary');
+    cityInputSection = document.getElementById('cityInputSection');
+
+    // Set default trip start date to today
+    const today = new Date();
+    const todayStr = today.toISOString().split('T')[0];
+    tripStartDate.value = todayStr;
+    tripStartDate.min = todayStr;
+    
+    // Max date: 1.5 years from now
+    const maxDate = new Date(today.getFullYear() + 1, today.getMonth() + 6, today.getDate());
+    tripStartDate.max = maxDate.toISOString().split('T')[0];
+
+    // Event listeners
+    tripStartDate.addEventListener('change', handleTripDateChange);
     addCityBtn.addEventListener('click', handleAddCity);
     cityInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') {
             handleAddCity();
         }
     });
+
+    // Show city input section since we have a default date
+    handleTripDateChange();
     
     renderWeatherDisplay();
+}
+
+// Handle trip start date change
+function handleTripDateChange() {
+    const dateValue = tripStartDate.value;
+    if (dateValue) {
+        trip.startDate = dateValue;
+        cityInputSection.style.display = 'block';
+        
+        // If we already have cities, recalculate their dates
+        if (trip.cities.length > 0) {
+            recalculateCityDates();
+            renderCityList();
+            renderTripSummary();
+            fetchWeatherForAllCities();
+        }
+    } else {
+        cityInputSection.style.display = 'none';
+    }
+}
+
+// Recalculate all city dates based on trip start date and days
+function recalculateCityDates() {
+    let currentDate = new Date(trip.startDate);
+    
+    trip.cities.forEach(city => {
+        city.startDate = currentDate.toISOString().split('T')[0];
+        const endDate = new Date(currentDate);
+        endDate.setDate(endDate.getDate() + city.days);
+        city.endDate = endDate.toISOString().split('T')[0];
+        currentDate = endDate;
+    });
+}
+
+// Get the next available start date (end date of last city, or trip start date)
+function getNextStartDate() {
+    if (trip.cities.length === 0) {
+        return trip.startDate;
+    }
+    return trip.cities[trip.cities.length - 1].endDate;
 }
 
 // Handle adding a city
 function handleAddCity() {
     const cityName = cityInput.value.trim();
+    const days = parseInt(cityDays.value) || 3;
+    
     if (!cityName) {
         alert('Please enter a city name');
         return;
     }
-    if (cities.some(c => c.name === cityName)) {
-        alert('City already added');
+    
+    if (!trip.startDate) {
+        alert('Please set your trip start date first');
         return;
     }
-    // Default date: today, default days: 5
-    const today = new Date();
-    const defaultDate = today.toISOString().split('T')[0];
-    cities.push({ name: cityName, date: defaultDate, days: 5 });
+    
+    if (trip.cities.some(c => c.name.toLowerCase() === cityName.toLowerCase())) {
+        alert('City already added to your trip');
+        return;
+    }
+    
+    // Calculate start and end dates for this city
+    const startDate = getNextStartDate();
+    const startDateObj = new Date(startDate);
+    const endDateObj = new Date(startDateObj);
+    endDateObj.setDate(endDateObj.getDate() + days);
+    
+    trip.cities.push({
+        name: cityName,
+        startDate: startDate,
+        days: days,
+        endDate: endDateObj.toISOString().split('T')[0]
+    });
+    
     cityInput.value = '';
+    cityDays.value = 3; // Reset to default
+    
     renderCityList();
+    renderTripSummary();
     fetchWeatherForAllCities();
 }
 
 // Handle removing a city
-function handleRemoveCity(cityName) {
-    cities = cities.filter(city => city.name !== cityName);
+function handleRemoveCity(index) {
+    trip.cities.splice(index, 1);
+    recalculateCityDates();
     renderCityList();
+    renderTripSummary();
     fetchWeatherForAllCities();
 }
 
-// Render the list of cities
-function renderCityList() {
-    if (cities.length === 0) {
-        cityList.innerHTML = '';
-        return;
-    }
-    cityList.innerHTML = cities.map((city, idx) => {
-        // Min/max for date
-        const minDate = '1979-01-02';
-        const today = new Date();
-        const maxDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-        maxDate.setFullYear(maxDate.getFullYear() + 1, maxDate.getMonth() + 6);
-        const maxDateStr = maxDate.toISOString().split('T')[0];
-        return `
-        <div class="city-tag">
-            <span>${city.name}</span>
-            <input type="date" min="${minDate}" max="${maxDateStr}" value="${city.date}" onchange="handleCityDateChange('${city.name}', this.value)">
-            <input type="number" min="1" max="7" value="${city.days}" style="width:50px;" onchange="handleCityDaysChange('${city.name}', this.value)">
-            <button class="btn btn-remove" onclick="handleRemoveCity('${city.name}')">×</button>
-        </div>
-        `;
-    }).join('');
+// Handle changing days for a city
+function handleCityDaysChange(index, newDays) {
+    const days = Math.max(1, Math.min(14, parseInt(newDays) || 1));
+    trip.cities[index].days = days;
+    recalculateCityDates();
+    renderCityList();
+    renderTripSummary();
+    fetchWeatherForAllCities();
 }
 
-// Expose handlers for date/days change
-window.handleCityDateChange = function(cityName, newDate) {
-    const city = cities.find(c => c.name === cityName);
-    if (city) {
-        city.date = newDate;
-        fetchWeatherForAllCities();
-    }
+// Expose handlers to window for inline event handlers
+window.handleRemoveCity = handleRemoveCity;
+window.handleCityDaysChange = handleCityDaysChange;
+
+// Format date for display (DD/MM/YYYY)
+function formatDate(dateStr) {
+    const [yyyy, mm, dd] = dateStr.split('-');
+    return `${dd}/${mm}/${yyyy}`;
 }
-window.handleCityDaysChange = function(cityName, newDays) {
-    const city = cities.find(c => c.name === cityName);
-    if (city) {
-        city.days = Math.max(1, Math.min(7, parseInt(newDays)));
-        renderCityList(); // update input value
-        fetchWeatherForAllCities();
+
+// Render the trip summary
+function renderTripSummary() {
+    if (trip.cities.length === 0) {
+        tripSummary.style.display = 'none';
+        return;
     }
+    
+    const totalDays = trip.cities.reduce((sum, c) => sum + c.days, 0);
+    const lastCity = trip.cities[trip.cities.length - 1];
+    
+    tripSummary.style.display = 'block';
+    tripSummary.innerHTML = `
+        <div class="summary-info">
+            <span><strong>Total Trip:</strong> ${totalDays} days</span>
+            <span><strong>Start:</strong> ${formatDate(trip.startDate)}</span>
+            <span><strong>End:</strong> ${formatDate(lastCity.endDate)}</span>
+            <span><strong>Cities:</strong> ${trip.cities.length}</span>
+        </div>
+    `;
+}
+
+// Render the list of cities as a trip itinerary
+function renderCityList() {
+    if (trip.cities.length === 0) {
+        cityList.innerHTML = '<p class="no-cities">No destinations added yet. Add your first city above!</p>';
+        return;
+    }
+    
+    cityList.innerHTML = trip.cities.map((city, idx) => {
+        return `
+        <div class="city-tag trip-city" data-index="${idx}">
+            <div class="city-header">
+                <span class="city-number">${idx + 1}</span>
+                <span class="city-name-tag">${city.name}</span>
+                <button class="btn btn-remove" onclick="handleRemoveCity(${idx})">×</button>
+            </div>
+            <div class="city-dates">
+                <span class="date-range">${formatDate(city.startDate)} → ${formatDate(city.endDate)}</span>
+                <label>Days: 
+                    <input type="number" min="1" max="14" value="${city.days}" 
+                           onchange="handleCityDaysChange(${idx}, this.value)" class="days-input">
+                </label>
+            </div>
+        </div>
+        `;
+    }).join('<div class="trip-connector">↓</div>');
 }
 
 // Fetch weather for all cities (each with its own date/days)
 async function fetchWeatherForAllCities() {
-    if (cities.length === 0) {
+    if (trip.cities.length === 0) {
         renderWeatherDisplay();
         return;
     }
     try {
-        const weatherPromises = cities.map(city => fetchWeatherForCity(city.name, city.date, city.days));
-        const weatherData = await Promise.all(weatherPromises);
+        weatherDisplay.innerHTML = '<p class="loading">Loading weather data...</p>';
+        
+        let weatherData;
+        if (CONFIG.USE_BACKEND) {
+            weatherData = await fetchWeatherFromBackend();
+        } else {
+            const weatherPromises = trip.cities.map(city => 
+                fetchWeatherForCity(city.name, city.startDate, city.days)
+            );
+            weatherData = await Promise.all(weatherPromises);
+        }
+        
         renderWeatherDisplay(false, weatherData);
     } catch (error) {
         console.error('Error fetching weather:', error);
-        alert('Failed to fetch weather data. Please try again.');
+        weatherDisplay.innerHTML = '<p class="error">Failed to fetch weather data. Please try again.</p>';
     }
+}
+
+// Fetch weather from backend API
+async function fetchWeatherFromBackend() {
+    const response = await fetch(`${CONFIG.BACKEND_URL}/weather`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trip })
+    });
+    
+    if (!response.ok) throw new Error('Backend request failed');
+    return response.json();
 }
 
 // Fetch weather for a single city (get coordinates, then fetch day_summary for N days, and current weather)
@@ -224,8 +352,8 @@ function processWeatherData(cityName, data, date) {
 
 // Render weather display
 function renderWeatherDisplay(showApiNotice = false, weatherData = null) {
-    if (cities.length === 0) {
-        weatherDisplay.innerHTML = '<p class="placeholder-text">Add a city to start viewing weather forecasts</p>';
+    if (trip.cities.length === 0) {
+        weatherDisplay.innerHTML = '<p class="placeholder-text">Add destinations to see weather forecasts for your trip</p>';
         return;
     }
     
@@ -233,34 +361,33 @@ function renderWeatherDisplay(showApiNotice = false, weatherData = null) {
         weatherDisplay.innerHTML = `
             <div class="api-notice">
                 <strong>⚠️ API Key Required</strong>
-                <p style="margin-top: 10px;">
-                    To display actual weather data, please add your OpenWeather API key to the app.js file:
-                </p>
-                <ol style="margin: 10px 0; padding-left: 20px;">
-                    <li>Get a free API key from <a href="https://openweathermap.org/api" target="_blank">OpenWeather API</a></li>
-                    <li>Open app.js and add your API key to the CONFIG.API_KEY field</li>
-                    <li>Uncomment the API integration code in the fetchWeatherForAllCities function</li>
-                </ol>
-                <p style="margin-top: 10px;">
-                    <strong>Cities added:</strong> ${cities.join(', ')}
-                </p>
+                <p>Please add your OpenWeather API key to use this app.</p>
             </div>
-            ${renderSampleWeatherCards()}
         `;
         return;
     }
     
-    // Render actual weather data
-    weatherDisplay.innerHTML = weatherData.map(cityWeather => renderCityWeatherCard(cityWeather)).join('');
+    if (!weatherData) {
+        weatherDisplay.innerHTML = '<p class="loading">Loading...</p>';
+        return;
+    }
+    
+    // Render as a continuous trip timeline
+    weatherDisplay.innerHTML = `
+        <div class="trip-weather-timeline">
+            <h2>Your Trip Weather Forecast</h2>
+            ${weatherData.map((cityWeather, idx) => renderCityWeatherCard(cityWeather, idx)).join('')}
+        </div>
+    `;
 }
 
 // Render a sample weather card (for demonstration when API is not configured)
 function renderSampleWeatherCards() {
     const sampleDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     
-    return cities.map(city => `
+    return trip.cities.map(city => `
         <div class="city-weather-card">
-            <h2>${city}</h2>
+            <h2>${city.name}</h2>
             <div class="forecast-grid">
                 ${sampleDays.map((day, index) => `
                     <div class="day-forecast">
@@ -275,142 +402,89 @@ function renderSampleWeatherCards() {
 }
 
 // Render a single city weather card for selected date and intervals
-function renderCityWeatherCard(cityWeather) {
-    // Use template for weather card
-    const cardTemplate = document.getElementById('weather-card-template');
-    const card = cardTemplate.content.cloneNode(true);
-    // Capitalize first letter of each word in city name
-    card.querySelector('.city-name').textContent = cityWeather.city.replace(/\b\w/g, c => c.toUpperCase());
-    // Current weather
-    const currentWeatherDiv = card.querySelector('.current-weather');
-    currentWeatherDiv.innerHTML = '';
-    if (cityWeather.currentWeather) {
-        const currentTemplate = document.getElementById('current-weather-template');
-        const current = currentTemplate.content.cloneNode(true);
-        current.querySelector('.weather-icon').src = `https://openweathermap.org/img/wn/${cityWeather.currentWeather.icon}@2x.png`;
-        current.querySelector('.weather-icon').alt = cityWeather.currentWeather.condition;
-        current.querySelector('.weather-condition').textContent = cityWeather.currentWeather.condition;
-        currentWeatherDiv.appendChild(current);
-    }
-    // Remove dailyWeatherDiv usage; instead, inject daily weather into each day card below the date
-    // Forecasts
-    const forecastGrid = card.querySelector('.forecast-grid');
-    forecastGrid.innerHTML = '';
+function renderCityWeatherCard(cityWeather, index) {
+    const city = trip.cities[index];
+    
+    let forecastHtml = '';
     if (!cityWeather.forecasts || cityWeather.forecasts.length === 0) {
-        const noData = document.createElement('div');
-        noData.className = 'day-forecast';
-        noData.innerHTML = '<div class="description">No data available for this date.</div>';
-        forecastGrid.appendChild(noData);
+        forecastHtml = '<div class="no-data">No weather data available for these dates.</div>';
     } else {
         // Group forecasts by date
         const grouped = {};
         cityWeather.forecasts.forEach(f => {
-            const dateStr = f.date.toISOString().split('T')[0];
+            // Handle both Date objects and date strings
+            const dateStr = typeof f.date === 'string' ? f.date : f.date.toISOString().split('T')[0];
             if (!grouped[dateStr]) grouped[dateStr] = [];
             grouped[dateStr].push(f);
         });
+        
         const intervalLabels = {
             morning: 'Morning',
             afternoon: 'Afternoon',
             evening: 'Evening',
             night: 'Night'
         };
-        Object.entries(grouped).forEach(([date, intervals]) => {
-            const dayTemplate = document.getElementById('day-forecast-template');
-            const dayCard = dayTemplate.content.cloneNode(true);
-            // Format date as DD/MM/YYYY
-            const [yyyy, mm, dd] = date.split('-');
-            const formattedDate = `${dd}/${mm}/${yyyy}`;
-            dayCard.querySelector('.day').textContent = formattedDate;
-
-            // Inject daily weather for this date under the date, with horizontal lines above and below
+        
+        forecastHtml = Object.entries(grouped).map(([date, intervals]) => {
+            // Find daily weather for this date
+            let dailyInfo = '';
             if (cityWeather.dailyWeatherArray && cityWeather.dailyWeatherArray.length > 0) {
                 const match = cityWeather.dailyWeatherArray.find(dw => {
                     const dwDate = new Date(dw.dt * 1000).toISOString().split('T')[0];
                     return dwDate === date;
                 });
                 if (match) {
-                    const dayElem = dayCard.querySelector('.day');
-                    // Add horizontal line after date
-                    const hrTop = document.createElement('hr');
-                    hrTop.className = 'daily-weather-separator';
-                    dayElem.parentNode.insertBefore(hrTop, dayElem.nextSibling);
-                    // Daily weather content
-                    const dailyDiv = document.createElement('div');
-                    dailyDiv.className = 'daily-weather-day';
-                    const iconImg = document.createElement('img');
-                    iconImg.src = `https://openweathermap.org/img/wn/${match.icon}@2x.png`;
-                    iconImg.alt = match.description || match.condition;
-                    iconImg.className = 'weather-icon';
-                    iconImg.style.width = '40px';
-                    iconImg.style.height = '40px';
-                    dailyDiv.appendChild(iconImg);
-                    const condSpan = document.createElement('span');
-                    condSpan.textContent = ' ' + match.condition;
-                    condSpan.className = 'weather-condition';
-                    dailyDiv.appendChild(condSpan);
-                         // Show summary or description, inserting 'weather' after 'partly cloudy' if present
-                         if (match.summary) {
-                             let summaryText = match.summary;
-                             summaryText = summaryText.replace(/partly cloudy(?! weather)/i, 'partly cloudy weather');
-                             const summaryDiv = document.createElement('div');
-                             summaryDiv.className = 'weather-summary';
-                             summaryDiv.textContent = summaryText;
-                             dailyDiv.appendChild(summaryDiv);
-                         } else if (match.description) {
-                             let descText = match.description;
-                             descText = descText.replace(/partly cloudy(?! weather)/i, 'partly cloudy weather');
-                             const descDiv = document.createElement('div');
-                             descDiv.className = 'weather-description';
-                             descDiv.textContent = descText;
-                             dailyDiv.appendChild(descDiv);
-                         }
-                    if (match.temp !== null) {
-                        const tempDiv = document.createElement('div');
-                        tempDiv.className = 'weather-temp';
-                        tempDiv.textContent = 'Overall: ' + match.temp + '°C';
-                        dailyDiv.appendChild(tempDiv);
-                    }
-                    dayElem.parentNode.insertBefore(dailyDiv, hrTop.nextSibling);
-                    // Add horizontal line after daily weather
-                    const hrBottom = document.createElement('hr');
-                    hrBottom.className = 'daily-weather-separator';
-                    dayElem.parentNode.insertBefore(hrBottom, dailyDiv.nextSibling);
+                    dailyInfo = `
+                        <div class="daily-overview">
+                            <img src="https://openweathermap.org/img/wn/${match.icon}@2x.png" alt="${match.condition}" class="weather-icon-small">
+                            <span class="condition">${match.condition}</span>
+                            ${match.temp !== null ? `<span class="temp-overall">${match.temp}°C</span>` : ''}
+                        </div>
+                    `;
                 }
             }
-
-            const intervalsDiv = dayCard.querySelector('.intervals');
-            intervalsDiv.innerHTML = '';
-            ['morning','afternoon','evening','night'].forEach(interval => {
+            
+            const intervalsHtml = ['morning', 'afternoon', 'evening', 'night'].map(interval => {
                 const f = intervals.find(x => x.interval === interval);
                 if (f) {
-                    const intervalTemplate = document.getElementById('interval-template');
-                    const intervalDiv = intervalTemplate.content.cloneNode(true);
-                    intervalDiv.querySelector('.interval-label').textContent = intervalLabels[interval];
-                    intervalDiv.querySelector('.interval-temp').textContent = f.temp !== null ? f.temp + '°C' : 'N/A';
-                    intervalsDiv.appendChild(intervalDiv);
+                    return `
+                        <div class="interval">
+                            <div class="interval-label">${intervalLabels[interval]}</div>
+                            <div class="interval-temp">${f.temp !== null ? f.temp + '°C' : 'N/A'}</div>
+                        </div>
+                    `;
                 }
-            });
-            forecastGrid.appendChild(dayCard);
-        });
+                return '';
+            }).join('');
+            
+            return `
+                <div class="day-forecast">
+                    <div class="day-header">
+                        <div class="day">${formatDate(date)}</div>
+                        ${dailyInfo}
+                    </div>
+                    <div class="intervals">${intervalsHtml}</div>
+                </div>
+            `;
+        }).join('');
     }
-    // Return as HTML string
-    const wrapper = document.createElement('div');
-    wrapper.appendChild(card);
-    return wrapper.innerHTML;
-}
-
-// Render current weather (icon and condition)
-function renderCurrentWeather(currentWeather) {
-    if (!currentWeather) {
-        console.log('renderCurrentWeather: No currentWeather provided');
-        return '';
-    }
-    const iconUrl = `https://openweathermap.org/img/wn/${currentWeather.icon}@2x.png`;
+    
     return `
-        <div class="current-weather" style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-            <img src="${iconUrl}" alt="Weather icon" style="width:48px;height:48px;">
-            <span style="font-size:1.1em;">${currentWeather.condition}</span>
+        <div class="city-weather-card" data-city-index="${index}">
+            <div class="city-weather-header">
+                <span class="city-number">${index + 1}</span>
+                <h3 class="city-name">${cityWeather.city}</h3>
+                <span class="city-dates-badge">${formatDate(city.startDate)} - ${formatDate(city.endDate)}</span>
+            </div>
+            ${cityWeather.currentWeather ? `
+                <div class="current-weather">
+                    <img src="https://openweathermap.org/img/wn/${cityWeather.currentWeather.icon}@2x.png" alt="Current weather" class="weather-icon">
+                    <span class="weather-condition">Now: ${cityWeather.currentWeather.condition}</span>
+                </div>
+            ` : ''}
+            <div class="forecast-grid">
+                ${forecastHtml}
+            </div>
         </div>
     `;
 }

@@ -201,3 +201,325 @@ header h1 {
         grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
     }
 }
+
+/* Trip Setup Styles */
+.trip-setup {
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-bottom: 2px solid #e0e0e0;
+}
+
+.trip-setup h3 {
+    color: #333;
+    margin-bottom: 15px;
+    font-size: 1.3rem;
+}
+
+.trip-setup-row {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    flex-wrap: wrap;
+}
+
+.trip-setup-row label {
+    font-weight: 500;
+    color: #555;
+}
+
+.trip-setup-row input[type="date"] {
+    padding: 10px 15px;
+    border: 2px solid #e0e0e0;
+    border-radius: 5px;
+    font-size: 1rem;
+}
+
+.trip-setup-row input[type="date"]:focus {
+    outline: none;
+    border-color: #667eea;
+}
+
+/* Trip Summary */
+.trip-summary {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    padding: 15px 20px;
+    border-radius: 8px;
+    margin-top: 15px;
+}
+
+.summary-info {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    justify-content: space-between;
+}
+
+.summary-info span {
+    font-size: 0.95rem;
+}
+
+/* City Input Section */
+.city-input-section {
+    margin-top: 20px;
+}
+
+.city-input-section h4 {
+    color: #333;
+    margin-bottom: 15px;
+    font-size: 1.1rem;
+}
+
+.city-input-section .input-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.city-input-section .input-group label {
+    font-weight: 500;
+    color: #555;
+}
+
+#cityDays {
+    padding: 10px;
+    border: 2px solid #e0e0e0;
+    border-radius: 5px;
+    font-size: 1rem;
+    width: 70px;
+}
+
+#cityDays:focus {
+    outline: none;
+    border-color: #667eea;
+}
+
+/* Trip City Tags */
+.trip-city {
+    display: flex;
+    flex-direction: column;
+    background: white;
+    border: 2px solid #e0e0e0;
+    border-radius: 10px;
+    padding: 15px;
+    width: 100%;
+}
+
+.city-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+
+.city-number {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+    font-size: 0.9rem;
+}
+
+.city-name-tag {
+    font-weight: 600;
+    font-size: 1.1rem;
+    color: #333;
+    flex: 1;
+}
+
+.city-dates {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    flex-wrap: wrap;
+    padding-left: 40px;
+}
+
+.date-range {
+    color: #666;
+    font-size: 0.95rem;
+}
+
+.days-input {
+    padding: 5px 8px;
+    border: 2px solid #e0e0e0;
+    border-radius: 5px;
+    width: 60px;
+    font-size: 0.9rem;
+}
+
+.days-input:focus {
+    outline: none;
+    border-color: #667eea;
+}
+
+/* Trip Connector */
+.trip-connector {
+    text-align: center;
+    color: #667eea;
+    font-size: 1.5rem;
+    padding: 5px 0;
+}
+
+.no-cities {
+    color: #999;
+    text-align: center;
+    padding: 20px;
+    font-style: italic;
+}
+
+/* Weather Timeline */
+.trip-weather-timeline h2 {
+    color: #333;
+    margin-bottom: 20px;
+    text-align: center;
+}
+
+.city-weather-header {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+}
+
+.city-weather-header .city-number {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: bold;
+}
+
+.city-weather-header h3 {
+    margin: 0;
+    font-size: 1.4rem;
+    color: #333;
+}
+
+.city-dates-badge {
+    background: #f0f0f0;
+    padding: 5px 12px;
+    border-radius: 15px;
+    font-size: 0.85rem;
+    color: #666;
+}
+
+.current-weather {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 15px;
+    padding: 10px;
+    background: #f8f9fa;
+    border-radius: 8px;
+}
+
+.weather-icon {
+    width: 48px;
+    height: 48px;
+}
+
+.weather-icon-small {
+    width: 32px;
+    height: 32px;
+}
+
+.weather-condition {
+    font-size: 1rem;
+    color: #333;
+}
+
+/* Day Header with Daily Overview */
+.day-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+
+.daily-overview {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.daily-overview .condition {
+    font-size: 0.9rem;
+}
+
+.daily-overview .temp-overall {
+    font-weight: bold;
+}
+
+/* Intervals */
+.intervals {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+}
+
+.interval {
+    background: rgba(255, 255, 255, 0.2);
+    padding: 8px;
+    border-radius: 5px;
+    text-align: center;
+}
+
+.interval-label {
+    font-size: 0.8rem;
+    opacity: 0.9;
+    margin-bottom: 4px;
+}
+
+.interval-temp {
+    font-weight: bold;
+}
+
+/* Loading and Error States */
+.loading {
+    text-align: center;
+    color: #666;
+    padding: 50px;
+    font-size: 1.1rem;
+}
+
+.error {
+    text-align: center;
+    color: #e74c3c;
+    padding: 50px;
+    font-size: 1.1rem;
+}
+
+.no-data {
+    color: #999;
+    padding: 20px;
+    text-align: center;
+    font-style: italic;
+}
+
+@media (max-width: 600px) {
+    .summary-info {
+        flex-direction: column;
+        gap: 10px;
+    }
+    
+    .city-dates {
+        padding-left: 0;
+    }
+    
+    .intervals {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
