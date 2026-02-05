@@ -17,11 +17,27 @@
         </header>
 
         <section class="input-section">
-            <div class="input-group">
-                <input type="text" id="cityInput" placeholder="Enter city name (e.g., London, Paris, Tokyo)" />
-                <button id="addCityBtn" class="btn btn-primary">Add City</button>
+            <!-- Trip Setup -->
+            <div class="trip-setup" id="tripSetup">
+                <h3>Plan Your Trip</h3>
+                <div class="trip-setup-row">
+                    <label for="tripStartDate">Trip Start Date:</label>
+                    <input type="date" id="tripStartDate" />
+                </div>
+                <div id="tripSummary" class="trip-summary" style="display:none;"></div>
             </div>
-            <div id="cityList" class="city-list"></div>
+            
+            <!-- City Input (shown after trip date is set) -->
+            <div class="city-input-section" id="cityInputSection" style="display:none;">
+                <h4>Add Destinations</h4>
+                <div class="input-group">
+                    <input type="text" id="cityInput" placeholder="Enter city name (e.g., London, Paris, Tokyo)" />
+                    <label for="cityDays">Days:</label>
+                    <input type="number" id="cityDays" min="1" max="14" value="3" style="width:60px;" />
+                    <button id="addCityBtn" class="btn btn-primary">Add City</button>
+                </div>
+                <div id="cityList" class="city-list"></div>
+            </div>
         </section>
 
         <section class="weather-section">
