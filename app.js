@@ -1,10 +1,9 @@
 //logic for the app
 
 const CONFIG = {
-    API_KEY: '8d2c463d2e1b9f28ee20ee8ebc2686e0',
-    API_BASE_URL: 'https://api.openweathermap.org/data/3.0/onecall/day_summary',
-    BACKEND_URL: 'http://localhost:3000/api', // Backend API URL
-    USE_BACKEND: true, // Set to true when backend is running
+    BACKEND_URL: 'http://localhost:3000/api',
+    USE_BACKEND: true,
+    TOTAL_SOURCES: 5 // Must match backend CONFIG.TOTAL_SOURCES
 };
 
 // Trip state - now represents ONE continuous trip
@@ -93,9 +92,27 @@ function getNextStartDate() {
     return trip.cities[trip.cities.length - 1].endDate;
 }
 
+// Show an inline error message that auto-dismisses
+function showCityError(message) {
+    // Remove any existing error
+    const existing = document.querySelector('.city-error-msg');
+    if (existing) existing.remove();
+    
+    const errorDiv = document.createElement('div');
+    errorDiv.className = 'city-error-msg';
+    errorDiv.textContent = message;
+    cityInputSection.querySelector('.input-group').after(errorDiv);
+    
+    setTimeout(() => {
+        if (errorDiv.parentNode) errorDiv.remove();
+    }, 5000);
+}
+
 // Handle adding a city
-function handleAddCity() {
-    const cityName = cityInput.value.trim();
+async function handleAddCity() {
+    const rawCityName = cityInput.value.trim();
+    // Capitalize first letter of each word
+    const cityName = rawCityName.replace(/\b\w/g, c => c.toUpperCase());
     const days = parseInt(cityDays.value) || 3;
     
     if (!cityName) {
@@ -108,10 +125,35 @@ function handleAddCity() {
         return;
     }
     
-    if (trip.cities.some(c => c.name.toLowerCase() === cityName.toLowerCase())) {
-        alert('City already added to your trip');
+    // Only block consecutive duplicate cities
+    if (trip.cities.length > 0 && trip.cities[trip.cities.length - 1].name.toLowerCase() === cityName.toLowerCase()) {
+        alert('Cannot add the same city consecutively. Add a different city in between.');
         return;
     }
+    
+    // Validate city name before adding
+    try {
+        addCityBtn.disabled = true;
+        addCityBtn.textContent = 'Checking...';
+        
+        const validateResp = await fetch(`${CONFIG.BACKEND_URL}/validate-city?name=${encodeURIComponent(cityName)}`);
+        const validateData = await validateResp.json();
+        
+        if (!validateData.valid) {
+            showCityError(`"${cityName}" is not the name of a city`);
+            addCityBtn.disabled = false;
+            addCityBtn.textContent = 'Add City';
+            return;
+        }
+    } catch (err) {
+        showCityError(`Could not verify "${cityName}". Please check your connection and try again.`);
+        addCityBtn.disabled = false;
+        addCityBtn.textContent = 'Add City';
+        return;
+    }
+    
+    addCityBtn.disabled = false;
+    addCityBtn.textContent = 'Add City';
     
     // Calculate start and end dates for this city
     const startDate = getNextStartDate();
@@ -145,7 +187,7 @@ function handleRemoveCity(index) {
 
 // Handle changing days for a city
 function handleCityDaysChange(index, newDays) {
-    const days = Math.max(1, Math.min(14, parseInt(newDays) || 1));
+    const days = Math.max(1, Math.min(30, parseInt(newDays) || 1));
     trip.cities[index].days = days;
     recalculateCityDates();
     renderCityList();
@@ -223,14 +265,20 @@ async function fetchWeatherForAllCities() {
         let weatherData;
         if (CONFIG.USE_BACKEND) {
             weatherData = await fetchWeatherFromBackend();
+            // Log API source info to browser console
+            weatherData.forEach(cw => {
+                console.log(`[${cw.city}] API sources:`, cw.apiSources);
+                if (cw.confidenceByDate) {
+                    Object.entries(cw.confidenceByDate).forEach(([date, conf]) => {
+                        console.log(`  ${date}: ${conf.confidence}% confidence (${conf.sources}/${CONFIG.TOTAL_SOURCES} sources: ${conf.sourceNames?.join(', ') || 'none'})${conf.stdDev !== null ? ', stdDev: ' + conf.stdDev + '°C' : ''}`);
+                    });
+                }
+            });
         } else {
-            const weatherPromises = trip.cities.map(city => 
-                fetchWeatherForCity(city.name, city.startDate, city.days)
-            );
-            weatherData = await Promise.all(weatherPromises);
+            throw new Error('Backend is required. Please start the backend server.');
         }
         
-        renderWeatherDisplay(false, weatherData);
+        renderWeatherDisplay(weatherData);
     } catch (error) {
         console.error('Error fetching weather:', error);
         weatherDisplay.innerHTML = '<p class="error">Failed to fetch weather data. Please try again.</p>';
@@ -249,156 +297,140 @@ async function fetchWeatherFromBackend() {
     return response.json();
 }
 
-// Fetch weather for a single city (get coordinates, then fetch day_summary for N days, and current weather)
-async function fetchWeatherForCity(cityName, startDate, days) {
-    // 1. Get coordinates from geocoding API
-    const geoUrl = `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(cityName)}&limit=1&appid=${CONFIG.API_KEY}`;
-    const geoResp = await fetch(geoUrl);
-    if (!geoResp.ok) throw new Error(`Failed to fetch coordinates for ${cityName}`);
-    const geoData = await geoResp.json();
-    if (!geoData[0]) throw new Error(`No coordinates found for ${cityName}`);
-    const { lat, lon } = geoData[0];
-
-    // 2. Fetch current and daily weather (One Call API)
-    const oneCallUrl = `https://api.openweathermap.org/data/3.0/onecall?lat=${lat}&lon=${lon}&appid=${CONFIG.API_KEY}`;
-    let currentWeather = null;
-    let dailyWeatherArray = [];
-    try {
-        const oneCallResp = await fetch(oneCallUrl);
-        if (oneCallResp.ok) {
-            const oneCallData = await oneCallResp.json();
-            // Current weather
-            if (oneCallData.current && oneCallData.current.weather && oneCallData.current.weather[0]) {
-                currentWeather = {
-                    icon: oneCallData.current.weather[0].icon,
-                    condition: oneCallData.current.weather[0].main
-                };
-            }
-            // Daily weather (all days)
-            if (oneCallData.daily && oneCallData.daily.length > 0) {
-                dailyWeatherArray = oneCallData.daily.map(day => {
-                    return {
-                        dt: day.dt,
-                        icon: day.weather && day.weather[0] ? day.weather[0].icon : null,
-                        condition: day.weather && day.weather[0] ? day.weather[0].main : '',
-                        description: day.weather && day.weather[0] ? day.weather[0].description : '',
-                        summary: day.summary || '',
-                        temp: day.temp && day.temp.day ? Math.round(day.temp.day - 273.15) : null
-                    };
-                });
-            }
-        }
-    } catch (e) {
-        console.error('Error fetching current/daily weather for', cityName, e);
-    }
-
-    // 3. Fetch day_summary for the selected date and following N-1 days
-    const allForecasts = [];
-    let dateObj = new Date(startDate);
-    for (let i = 0; i < days; i++) {
-        const dateStr = dateObj.toISOString().split('T')[0];
-        const url = `${CONFIG.API_BASE_URL}?lat=${lat}&lon=${lon}&date=${dateStr}&appid=${CONFIG.API_KEY}`;
-        const response = await fetch(url);
-        if (response.ok) {
-            const data = await response.json();
-            const processed = processWeatherData(cityName, data, dateStr);
-            if (processed.forecasts.length > 0) {
-                // Attach the date to each forecast
-                processed.forecasts.forEach(f => f.date = new Date(dateStr));
-                allForecasts.push(...processed.forecasts);
-            }
-        }
-        dateObj.setDate(dateObj.getDate() + 1);
-    }
-    return {
-        city: cityName,
-        forecasts: allForecasts,
-        currentWeather,
-        dailyWeatherArray
-    };
-}
-
-// Process One Call 3.0 day_summary data into usable format
-function processWeatherData(cityName, data, date) {
-    // The API returns temperature, humidity, etc. with sub-keys for morning, afternoon, evening, night
-    const intervals = ['morning', 'afternoon', 'evening', 'night'];
-    const forecasts = intervals.map(interval => {
-        // Temperature
-        const temp = data.temperature && data.temperature[interval] !== undefined ? data.temperature[interval] : null;
-        // Humidity
-        const humidity = data.humidity && data.humidity[interval] !== undefined ? data.humidity[interval] : null;
-        // Cloud cover
-        const cloud = data.cloud_cover && data.cloud_cover[interval] !== undefined ? data.cloud_cover[interval] : null;
-        // Pressure
-        const pressure = data.pressure && data.pressure[interval] !== undefined ? data.pressure[interval] : null;
-        // Wind (max for the day)
-        const wind = data.wind && data.wind.max ? data.wind.max : null;
-        if (temp === null && humidity === null && cloud === null && pressure === null) return null;
-        return {
-            date: new Date(date),
-            interval,
-            temp: temp !== null ? Math.round(temp - 273.15) : null, // Convert from Kelvin to Celsius
-            humidity,
-            cloud,
-            pressure,
-            wind
-        };
-    }).filter(Boolean);
-    return {
-        city: cityName,
-        forecasts
-    };
-}
-
 // Render weather display
-function renderWeatherDisplay(showApiNotice = false, weatherData = null) {
+function renderWeatherDisplay(weatherData = null) {
     if (trip.cities.length === 0) {
         weatherDisplay.innerHTML = '<p class="placeholder-text">Add destinations to see weather forecasts for your trip</p>';
         return;
     }
-    
-    if (showApiNotice || !CONFIG.API_KEY) {
-        weatherDisplay.innerHTML = `
-            <div class="api-notice">
-                <strong>⚠️ API Key Required</strong>
-                <p>Please add your OpenWeather API key to use this app.</p>
-            </div>
-        `;
-        return;
-    }
-    
+
     if (!weatherData) {
         weatherDisplay.innerHTML = '<p class="loading">Loading...</p>';
         return;
     }
-    
+
     // Render as a continuous trip timeline
     weatherDisplay.innerHTML = `
         <div class="trip-weather-timeline">
-            <h2>Your Trip Weather Forecast</h2>
+            <h2>Your Trip's Weather Forecast</h2>
             ${weatherData.map((cityWeather, idx) => renderCityWeatherCard(cityWeather, idx)).join('')}
         </div>
     `;
 }
 
-// Render a sample weather card (for demonstration when API is not configured)
-function renderSampleWeatherCards() {
-    const sampleDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+// Get confidence color - green (high) to orange to red (low)
+function getConfidenceColor(confidence) {
+    // Clamp between 0 and 100
+    const c = Math.max(0, Math.min(100, confidence));
     
-    return trip.cities.map(city => `
-        <div class="city-weather-card">
-            <h2>${city.name}</h2>
-            <div class="forecast-grid">
-                ${sampleDays.map((day, index) => `
-                    <div class="day-forecast">
-                        <div class="day">${day}</div>
-                        <div class="temp">${15 + index}°C</div>
-                        <div class="description">Sample data</div>
-                    </div>
-                `).join('')}
-            </div>
-        </div>
-    `).join('');
+    // Green (#27ae60) at 80+, Yellow (#f39c12) at 50, Orange (#e67e22) at 30, Red (#e74c3c) at 10
+    if (c >= 75) {
+        // Green zone: interpolate from bright green to yellow-green
+        const t = (c - 75) / 25;
+        const r = Math.round(39 + (0 - 39) * t);    // 39 -> towards green
+        const g = Math.round(174 + (180 - 174) * t);
+        const b = Math.round(96 + (80 - 96) * t);
+        return `rgb(${r}, ${g}, ${b})`;
+    } else if (c >= 50) {
+        // Yellow zone
+        const t = (c - 50) / 25;
+        const r = Math.round(243 + (39 - 243) * t);
+        const g = Math.round(156 + (174 - 156) * t);
+        const b = Math.round(18 + (96 - 18) * t);
+        return `rgb(${r}, ${g}, ${b})`;
+    } else if (c >= 25) {
+        // Orange zone  
+        const t = (c - 25) / 25;
+        const r = Math.round(230 + (243 - 230) * t);
+        const g = Math.round(126 + (156 - 126) * t);
+        const b = Math.round(34 + (18 - 34) * t);
+        return `rgb(${r}, ${g}, ${b})`;
+    } else {
+        // Red zone
+        const t = c / 25;
+        const r = Math.round(231 + (230 - 231) * t);
+        const g = Math.round(76 + (126 - 76) * t);
+        const b = Math.round(60 + (34 - 60) * t);
+        return `rgb(${r}, ${g}, ${b})`;
+    }
+}
+
+// Get card gradient based on temperature and weather condition
+function getCardGradient(temp, condition) {
+    const cond = (condition || '').toLowerCase();
+    
+    // Weather-condition-based colors
+    if (cond.includes('rain') || cond.includes('drizzle') || cond.includes('shower')) {
+        // Rainy: blue tones
+        return 'linear-gradient(135deg, #4a90d9 0%, #357abd 50%, #2c6fad 100%)';
+    }
+    if (cond.includes('snow') || cond.includes('sleet')) {
+        return 'linear-gradient(135deg, #a8c8e8 0%, #89b4d8 50%, #6fa0c8 100%)';
+    }
+    if (cond.includes('thunder') || cond.includes('storm')) {
+        return 'linear-gradient(135deg, #4a5568 0%, #2d3748 50%, #1a202c 100%)';
+    }
+    if (cond.includes('mist') || cond.includes('fog') || cond.includes('haze')) {
+        return 'linear-gradient(135deg, #b0bec5 0%, #90a4ae 50%, #78909c 100%)';
+    }
+    if (cond === 'extended' || cond === 'unknown weather') {
+        return 'linear-gradient(135deg, #9e9e9e 0%, #757575 50%, #616161 100%)';
+    }
+    
+    // Overcast/cloudy: grey tones
+    if (cond.includes('overcast') || cond.includes('cloud')) {
+        return 'linear-gradient(135deg, #8e99a4 0%, #7b8a97 50%, #697b8a 100%)';
+    }
+    
+    // Clear skies: use warm yellow tones even at lower temps
+    if (cond.includes('clear') || cond.includes('sunny')) {
+        if (temp === null || temp === undefined) {
+            return 'linear-gradient(135deg, #fdd835 0%, #f9a825 100%)';
+        }
+        if (temp >= 35) return 'linear-gradient(135deg, #e53935 0%, #c62828 100%)';
+        if (temp >= 30) return 'linear-gradient(135deg, #ef5350 0%, #e53935 100%)';
+        if (temp >= 25) return 'linear-gradient(135deg, #ff7043 0%, #f4511e 100%)';
+        if (temp >= 20) return 'linear-gradient(135deg, #ffa726 0%, #fb8c00 100%)';
+        if (temp >= 15) return 'linear-gradient(135deg, #ffca28 0%, #ffa000 100%)';
+        if (temp >= 10) return 'linear-gradient(135deg, #fdd835 0%, #f9a825 100%)';
+        if (temp >= 5)  return 'linear-gradient(135deg, #ffe082 0%, #ffd54f 100%)';
+        if (temp >= 0)  return 'linear-gradient(135deg, #fff59d 0%, #ffe082 100%)';
+        return 'linear-gradient(135deg, #fff9c4 0%, #fff59d 100%)';
+    }
+    
+    // Temperature-based colors for clear/other conditions
+    if (temp === null || temp === undefined) {
+        return 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
+    }
+    
+    if (temp >= 35) {
+        // Very hot: deep red
+        return 'linear-gradient(135deg, #e53935 0%, #c62828 100%)';
+    } else if (temp >= 30) {
+        // Hot: red-orange
+        return 'linear-gradient(135deg, #ef5350 0%, #e53935 100%)';
+    } else if (temp >= 25) {
+        // Warm: orange
+        return 'linear-gradient(135deg, #ff7043 0%, #f4511e 100%)';
+    } else if (temp >= 20) {
+        // Pleasant warm: amber/orange
+        return 'linear-gradient(135deg, #ffa726 0%, #fb8c00 100%)';
+    } else if (temp >= 15) {
+        // Mild: yellow-orange
+        return 'linear-gradient(135deg, #ffca28 0%, #ffa000 100%)';
+    } else if (temp >= 10) {
+        // Cool: warm yellow
+        return 'linear-gradient(135deg, #fdd835 0%, #f9a825 100%)';
+    } else if (temp >= 5) {
+        // Chilly: soft yellow
+        return 'linear-gradient(135deg, #ffe082 0%, #ffd54f 100%)';
+    } else if (temp >= 0) {
+        // Cold: light blue
+        return 'linear-gradient(135deg, #42a5f5 0%, #1e88e5 100%)';
+    } else {
+        // Freezing: icy blue
+        return 'linear-gradient(135deg, #90caf9 0%, #42a5f5 100%)';
+    }
 }
 
 // Render a single city weather card for selected date and intervals
@@ -425,20 +457,50 @@ function renderCityWeatherCard(cityWeather, index) {
             night: 'Night'
         };
         
-        forecastHtml = Object.entries(grouped).map(([date, intervals]) => {
+        forecastHtml = Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([date, intervals]) => {
             // Find daily weather for this date
             let dailyInfo = '';
             if (cityWeather.dailyWeatherArray && cityWeather.dailyWeatherArray.length > 0) {
                 const match = cityWeather.dailyWeatherArray.find(dw => {
-                    const dwDate = new Date(dw.dt * 1000).toISOString().split('T')[0];
+                    // Handle both timestamp and date-string formats
+                    const dwDate = dw.date ? dw.date : new Date(dw.dt * 1000).toISOString().split('T')[0];
                     return dwDate === date;
                 });
                 if (match) {
+                    const isExtended = match.condition && match.condition.toLowerCase() === 'extended';
+                    const displayCondition = isExtended ? 'Unknown weather' : match.condition;
+                    const iconHtml = (match.icon && !isExtended)
+                        ? `<img src="https://openweathermap.org/img/wn/${match.icon}@2x.png" alt="${displayCondition}" class="weather-icon-small">`
+                        : (isExtended ? '<span class="unknown-weather-icon">❓</span>' : '');
                     dailyInfo = `
                         <div class="daily-overview">
-                            <img src="https://openweathermap.org/img/wn/${match.icon}@2x.png" alt="${match.condition}" class="weather-icon-small">
-                            <span class="condition">${match.condition}</span>
+                            ${iconHtml}
+                            <span class="condition">${displayCondition}</span>
                             ${match.temp !== null ? `<span class="temp-overall">${match.temp}°C</span>` : ''}
+                        </div>
+                    `;
+                }
+            }
+            
+            // Confidence circle for this day
+            let confidenceHtml = '';
+            if (cityWeather.confidenceByDate && cityWeather.confidenceByDate[date]) {
+                const conf = cityWeather.confidenceByDate[date];
+                if (conf.confidence !== null) {
+                    const color = getConfidenceColor(conf.confidence);
+                    const sourcesText = `${conf.sources} of ${CONFIG.TOTAL_SOURCES} sources`;
+                    const spreadText = conf.stdDev !== null ? `±${conf.stdDev}°C spread` : 'Single source';
+                    const sourceList = conf.sourceNames && conf.sourceNames.length > 0 ? conf.sourceNames.join(' \u00b7 ') : '';
+                    confidenceHtml = `
+                        <div class="confidence-badge" style="border-color: ${color};">
+                            <div class="confidence-label">Confidence</div>
+                            <div class="confidence-value" style="color: ${color};">${conf.confidence}%</div>
+                            <div class="confidence-tooltip">
+                                <div class="tooltip-header" style="color: ${color};">${conf.confidence}% Confidence</div>
+                                <div class="tooltip-row"><span class="tooltip-icon">📡</span> ${sourcesText}</div>
+                                <div class="tooltip-row"><span class="tooltip-icon">🌡️</span> ${spreadText}</div>
+                                ${sourceList ? `<div class="tooltip-sources">${sourceList}</div>` : ''}
+                            </div>
                         </div>
                     `;
                 }
@@ -457,8 +519,19 @@ function renderCityWeatherCard(cityWeather, index) {
                 return '';
             }).join('');
             
+            // Calculate average temp for color-coding when no daily match
+            const temps = intervals.filter(f => f.temp !== null).map(f => f.temp);
+            const avgTemp = temps.length > 0 ? temps.reduce((a, b) => a + b, 0) / temps.length : null;
+            // Get the match and isExtended from above scope
+            const match = cityWeather.dailyWeatherArray?.find(dw => {
+                const dwDate = dw.date ? dw.date : new Date(dw.dt * 1000).toISOString().split('T')[0];
+                return dwDate === date;
+            });
+            const isExtended = match?.condition?.toLowerCase() === 'extended';
+            
             return `
-                <div class="day-forecast">
+                <div class="day-forecast" style="background: ${getCardGradient(match ? match.temp : avgTemp, match ? (isExtended ? 'extended' : match.condition) : null)};">
+                    ${confidenceHtml}
                     <div class="day-header">
                         <div class="day">${formatDate(date)}</div>
                         ${dailyInfo}
@@ -476,12 +549,7 @@ function renderCityWeatherCard(cityWeather, index) {
                 <h3 class="city-name">${cityWeather.city}</h3>
                 <span class="city-dates-badge">${formatDate(city.startDate)} - ${formatDate(city.endDate)}</span>
             </div>
-            ${cityWeather.currentWeather ? `
-                <div class="current-weather">
-                    <img src="https://openweathermap.org/img/wn/${cityWeather.currentWeather.icon}@2x.png" alt="Current weather" class="weather-icon">
-                    <span class="weather-condition">Now: ${cityWeather.currentWeather.condition}</span>
-                </div>
-            ` : ''}
+
             <div class="forecast-grid">
                 ${forecastHtml}
             </div>
