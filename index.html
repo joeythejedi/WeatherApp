@@ -75,6 +75,28 @@
         </template>
     </div>
 
+    <!-- AI Chat Agent -->
+    <button id="ai-agent-btn" class="ai-agent-btn" aria-label="Open AI travel assistant" title="AI Travel Assistant">
+        <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+    </button>
+
+    <div id="ai-chat-panel" class="ai-chat-panel" aria-hidden="true">
+        <div class="ai-chat-header">
+            <div class="ai-chat-title">
+                <span class="ai-sparkle">✨</span>
+                AI Travel Assistant
+            </div>
+            <button id="ai-chat-close" class="ai-chat-close" aria-label="Close chat">✕</button>
+        </div>
+        <div id="ai-messages" class="ai-messages" role="log" aria-live="polite"></div>
+        <form id="ai-input-form" class="ai-input-form" autocomplete="off">
+            <input type="text" id="ai-input" class="ai-input" placeholder="Ask about packing, weather, activities…" maxlength="500" />
+            <button type="submit" id="ai-send-btn" class="ai-send-btn" aria-label="Send">
+                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+            </button>
+        </form>
+    </div>
+
     <script src="app.js"></script>
 </body>
 </html>

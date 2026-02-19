@@ -12,6 +12,9 @@ let trip = {
     cities: [] // Each city: { name, startDate, days, endDate }
 };
 
+// Last fetched weather data (used by AI agent)
+let lastWeatherData = null;
+
 // DOM Elements (initialized in init)
 let cityInput, addCityBtn, cityList, weatherDisplay, tripStartDate, cityDays, tripSummary, cityInputSection;
 
@@ -50,6 +53,9 @@ function init() {
     handleTripDateChange();
     
     renderWeatherDisplay();
+
+    // Init AI chat agent
+    initAIChat();
 }
 
 // Handle trip start date change
@@ -94,18 +100,36 @@ function getNextStartDate() {
 
 // Show an inline error message that auto-dismisses
 function showCityError(message) {
-    // Remove any existing error
-    const existing = document.querySelector('.city-error-msg');
-    if (existing) existing.remove();
-    
+    clearCityPrompts();
     const errorDiv = document.createElement('div');
     errorDiv.className = 'city-error-msg';
     errorDiv.textContent = message;
     cityInputSection.querySelector('.input-group').after(errorDiv);
-    
-    setTimeout(() => {
-        if (errorDiv.parentNode) errorDiv.remove();
-    }, 5000);
+    setTimeout(() => { if (errorDiv.parentNode) errorDiv.remove(); }, 5000);
+}
+
+// Remove any existing error or suggestion prompts
+function clearCityPrompts() {
+    document.querySelectorAll('.city-error-msg, .city-suggestion-msg').forEach(el => el.remove());
+}
+
+// Show "Did you mean X?" prompt and return a Promise that resolves true/false
+function showDidYouMean(suggestedName) {
+    clearCityPrompts();
+    return new Promise(resolve => {
+        const div = document.createElement('div');
+        div.className = 'city-suggestion-msg';
+        div.innerHTML = `
+            <span>Did you mean <strong>${suggestedName}</strong>?</span>
+            <div class="city-suggestion-btns">
+                <button class="btn btn-primary btn-sm" id="suggYes">Yes</button>
+                <button class="btn btn-secondary btn-sm" id="suggNo">No</button>
+            </div>
+        `;
+        cityInputSection.querySelector('.input-group').after(div);
+        div.querySelector('#suggYes').addEventListener('click', () => { div.remove(); resolve(true); });
+        div.querySelector('#suggNo').addEventListener('click', () => { div.remove(); resolve(false); });
+    });
 }
 
 // Handle adding a city
@@ -132,6 +156,7 @@ async function handleAddCity() {
     }
     
     // Validate city name before adding
+    let confirmedName = cityName;
     try {
         addCityBtn.disabled = true;
         addCityBtn.textContent = 'Checking...';
@@ -140,10 +165,31 @@ async function handleAddCity() {
         const validateData = await validateResp.json();
         
         if (!validateData.valid) {
-            showCityError(`"${cityName}" is not the name of a city`);
+            showCityError(`"${cityName}" doesn't seem to be a recognised city. Please check the spelling.`);
             addCityBtn.disabled = false;
             addCityBtn.textContent = 'Add City';
             return;
+        }
+
+        // Build the geocoded name (e.g. "London, GB")
+        const geocodedName = validateData.country
+            ? `${validateData.name}, ${validateData.country}`
+            : validateData.name;
+
+        // Check if what the user typed differs from what geocoding returned
+        const normalise = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (normalise(validateData.name) !== normalise(cityName)) {
+            addCityBtn.disabled = false;
+            addCityBtn.textContent = 'Add City';
+            const accepted = await showDidYouMean(geocodedName);
+            if (!accepted) {
+                showCityError(`"${cityName}" wasn't recognised as a city.`);
+                return;
+            }
+            confirmedName = geocodedName;
+        } else {
+            // Even if spelling matches, use geocoded name for proper capitalisation
+            confirmedName = geocodedName;
         }
     } catch (err) {
         showCityError(`Could not verify "${cityName}". Please check your connection and try again.`);
@@ -154,6 +200,7 @@ async function handleAddCity() {
     
     addCityBtn.disabled = false;
     addCityBtn.textContent = 'Add City';
+    clearCityPrompts();
     
     // Calculate start and end dates for this city
     const startDate = getNextStartDate();
@@ -162,7 +209,7 @@ async function handleAddCity() {
     endDateObj.setDate(endDateObj.getDate() + days);
     
     trip.cities.push({
-        name: cityName,
+        name: confirmedName,
         startDate: startDate,
         days: days,
         endDate: endDateObj.toISOString().split('T')[0]
@@ -265,6 +312,7 @@ async function fetchWeatherForAllCities() {
         let weatherData;
         if (CONFIG.USE_BACKEND) {
             weatherData = await fetchWeatherFromBackend();
+            lastWeatherData = weatherData; // Store for AI agent
             // Log API source info to browser console
             weatherData.forEach(cw => {
                 console.log(`[${cw.city}] API sources:`, cw.apiSources);
@@ -559,3 +607,139 @@ function renderCityWeatherCard(cityWeather, index) {
 
 // Initialize the app when DOM is loaded
 document.addEventListener('DOMContentLoaded', init);
+
+// ===================================================
+// AI CHAT AGENT
+// ===================================================
+
+let chatOpen = false;
+let chatHistory = []; // { role: 'user'|'assistant', content: string }
+let chatWelcomed = false;
+
+function initAIChat() {
+    const agentBtn = document.getElementById('ai-agent-btn');
+    const closeBtn = document.getElementById('ai-chat-close');
+    const inputForm = document.getElementById('ai-input-form');
+
+    agentBtn.addEventListener('click', toggleChat);
+    closeBtn.addEventListener('click', toggleChat);
+    inputForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('ai-input');
+        const msg = input.value.trim();
+        if (!msg) return;
+        input.value = '';
+        handleChatSend(msg);
+    });
+}
+
+function toggleChat() {
+    chatOpen = !chatOpen;
+    const panel = document.getElementById('ai-chat-panel');
+    const btn = document.getElementById('ai-agent-btn');
+
+    if (chatOpen) {
+        panel.classList.add('is-open');
+        btn.classList.add('is-open');
+        panel.setAttribute('aria-hidden', 'false');
+        document.getElementById('ai-input').focus();
+
+        if (!chatWelcomed) {
+            chatWelcomed = true;
+            const hasCities = trip.cities.length > 0;
+            const welcome = hasCities
+                ? `Hi! I'm your AI travel assistant. I can see your trip to ${trip.cities.map(c => c.name).join(', ')}. Ask me what to pack, how windy it'll be, whether you'll need an umbrella, activity suggestions, and more!`
+                : `Hi! I'm your AI travel assistant. Once you add cities to your trip I can give you personalised packing and activity advice — but you can also ask me about the weather in any city right now!`;
+            appendMessage('assistant', welcome);
+        }
+
+        scrollChatToBottom();
+    } else {
+        panel.classList.remove('is-open');
+        btn.classList.remove('is-open');
+        panel.setAttribute('aria-hidden', 'true');
+    }
+}
+
+async function handleChatSend(message) {
+    appendMessage('user', message);
+
+    const sendBtn = document.getElementById('ai-send-btn');
+    const inputEl = document.getElementById('ai-input');
+    sendBtn.disabled = true;
+    inputEl.disabled = true;
+
+    const typingEl = showTypingIndicator();
+
+    // Build compact trip context
+    const tripContext = trip.cities.length > 0 ? {
+        startDate: trip.startDate,
+        cities: trip.cities.map(c => ({ name: c.name, startDate: c.startDate, days: c.days, endDate: c.endDate }))
+    } : null;
+
+    try {
+        const response = await fetch(`${CONFIG.BACKEND_URL}/ai/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                message,
+                history: chatHistory.slice(-20), // last 20 turns to avoid huge payloads
+                tripContext,
+                weatherContext: lastWeatherData || []
+            })
+        });
+
+        typingEl.remove();
+
+        if (!response.ok) {
+            const err = await response.json().catch(() => ({}));
+            appendMessage('error', 'Sorry, something went wrong: ' + (err.error || response.statusText));
+        } else {
+            const data = await response.json();
+            appendMessage('assistant', data.reply);
+            // Update history
+            chatHistory.push({ role: 'user', content: message });
+            chatHistory.push({ role: 'assistant', content: data.reply });
+        }
+    } catch (err) {
+        typingEl.remove();
+        appendMessage('error', 'Could not reach the AI service. Make sure the backend is running.');
+        console.error('AI chat error:', err);
+    } finally {
+        sendBtn.disabled = false;
+        inputEl.disabled = false;
+        inputEl.focus();
+    }
+}
+
+function appendMessage(role, text) {
+    const messages = document.getElementById('ai-messages');
+    const div = document.createElement('div');
+    div.className = `ai-msg ${role}`;
+    // Strip markdown formatting the AI occasionally produces despite instructions
+    const clean = text
+        .replace(/\*\*(.+?)\*\*/g, '$1')   // **bold** → plain
+        .replace(/\*(.+?)\*/g, '$1')        // *italic* → plain
+        .replace(/^#{1,6}\s+/gm, '')        // ## Heading → plain
+        .replace(/^[\*\-]\s+/gm, '')        // * item / - item → remove bullet marker
+        .replace(/\*/g, '');                // any remaining stray asterisks
+    div.textContent = clean;
+    messages.appendChild(div);
+    scrollChatToBottom();
+    return div;
+}
+
+function showTypingIndicator() {
+    const messages = document.getElementById('ai-messages');
+    const div = document.createElement('div');
+    div.className = 'ai-typing';
+    div.innerHTML = '<span></span><span></span><span></span>';
+    messages.appendChild(div);
+    scrollChatToBottom();
+    return div;
+}
+
+function scrollChatToBottom() {
+    const messages = document.getElementById('ai-messages');
+    messages.scrollTop = messages.scrollHeight;
+}
