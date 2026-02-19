@@ -957,69 +957,84 @@ The app shows morning, afternoon, evening and night temperatures for each day.`;
             systemInstruction += `\n\n--- LOADED WEATHER DATA ---\n${JSON.stringify(compactWeather, null, 2)}`;
         }
 
-        const model = genAI.getGenerativeModel({
-            model: 'gemini-2.5-flash',
-            tools,
-            systemInstruction
-        });
-
         // Convert history to Gemini format
         const geminiHistory = history.map(h => ({
             role: h.role === 'user' ? 'user' : 'model',
             parts: [{ text: h.content }]
         }));
 
-        const chat = model.startChat({ history: geminiHistory });
+        // Run a full chat turn (including tool-call loop) for a given model name
+        async function runChatWithModel(modelName) {
+            const model = genAI.getGenerativeModel({ model: modelName, tools, systemInstruction });
+            const chat = model.startChat({ history: geminiHistory });
 
-        // Send message and handle function calls in a loop
-        let result = await chat.sendMessage(message);
-        let response = result.response;
+            let result = await chat.sendMessage(message);
+            let response = result.response;
 
-        let maxIter = 5;
-        while (maxIter-- > 0) {
-            const parts = response.candidates?.[0]?.content?.parts || [];
-            const fnCallParts = parts.filter(p => p.functionCall);
-            if (fnCallParts.length === 0) break;
+            let maxIter = 5;
+            while (maxIter-- > 0) {
+                const parts = response.candidates?.[0]?.content?.parts || [];
+                const fnCallParts = parts.filter(p => p.functionCall);
+                if (fnCallParts.length === 0) break;
 
-            const functionResults = [];
-            for (const part of fnCallParts) {
-                const { name, args } = part.functionCall;
-                let fnResult;
-                try {
-                    if (name === 'get_weather_for_city') {
-                        const days = Math.min(Math.max(1, parseInt(args.days) || 3), 14);
-                        const weatherData = await fetchWeatherForCity(args.city, args.startDate, days);
-                        fnResult = {
-                            city: weatherData.city,
-                            startDate: weatherData.startDate,
-                            days: weatherData.days,
-                            forecast: (weatherData.dailyWeatherArray || []).map(d => ({
-                                date: d.date,
-                                condition: d.condition,
-                                morn: d.tempMorn != null ? Math.round(d.tempMorn) + '°C' : null,
-                                afternoon: d.tempAfternoon != null ? Math.round(d.tempAfternoon) + '°C' : null,
-                                evening: d.tempEvening != null ? Math.round(d.tempEvening) + '°C' : null,
-                                night: d.tempNight != null ? Math.round(d.tempNight) + '°C' : null
-                            }))
-                        };
-                    } else if (name === 'get_hourly_forecast') {
-                        fnResult = await fetchHourlyForCity(args.city, args.date);
-                    } else {
-                        fnResult = { error: 'Unknown function: ' + name };
+                const functionResults = [];
+                for (const part of fnCallParts) {
+                    const { name, args } = part.functionCall;
+                    let fnResult;
+                    try {
+                        if (name === 'get_weather_for_city') {
+                            const days = Math.min(Math.max(1, parseInt(args.days) || 3), 14);
+                            const weatherData = await fetchWeatherForCity(args.city, args.startDate, days);
+                            fnResult = {
+                                city: weatherData.city,
+                                startDate: weatherData.startDate,
+                                days: weatherData.days,
+                                forecast: (weatherData.dailyWeatherArray || []).map(d => ({
+                                    date: d.date,
+                                    condition: d.condition,
+                                    morn: d.tempMorn != null ? Math.round(d.tempMorn) + '°C' : null,
+                                    afternoon: d.tempAfternoon != null ? Math.round(d.tempAfternoon) + '°C' : null,
+                                    evening: d.tempEvening != null ? Math.round(d.tempEvening) + '°C' : null,
+                                    night: d.tempNight != null ? Math.round(d.tempNight) + '°C' : null
+                                }))
+                            };
+                        } else if (name === 'get_hourly_forecast') {
+                            fnResult = await fetchHourlyForCity(args.city, args.date);
+                        } else {
+                            fnResult = { error: 'Unknown function: ' + name };
+                        }
+                    } catch (e) {
+                        fnResult = { error: e.message };
                     }
-                } catch (e) {
-                    fnResult = { error: e.message };
+                    functionResults.push({
+                        functionResponse: { name, response: fnResult }
+                    });
                 }
-                functionResults.push({
-                    functionResponse: { name, response: fnResult }
-                });
+
+                result = await chat.sendMessage(functionResults);
+                response = result.response;
             }
 
-            result = await chat.sendMessage(functionResults);
-            response = result.response;
+            return response.text();
         }
 
-        const text = response.text();
+        // Try primary model, fall back to gemini-2.5-flash on rate-limit errors
+        const PRIMARY_MODEL = 'gemini-3-flash-preview';
+        const FALLBACK_MODEL = 'gemini-2.5-flash';
+        let text;
+        try {
+            text = await runChatWithModel(PRIMARY_MODEL);
+        } catch (primaryErr) {
+            const msg = primaryErr.message || '';
+            const isRateLimit = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota');
+            if (isRateLimit) {
+                console.warn(`[AI] ${PRIMARY_MODEL} rate-limited, falling back to ${FALLBACK_MODEL}`);
+                text = await runChatWithModel(FALLBACK_MODEL);
+            } else {
+                throw primaryErr;
+            }
+        }
+
         res.json({ reply: text });
 
     } catch (error) {
