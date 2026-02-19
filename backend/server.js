@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const fetch = require('node-fetch');
 const path = require('path');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -13,6 +14,7 @@ const CONFIG = {
     WEATHERAPI_KEY: '9888dd9f61ef4496b01134611260602',
     TOMORROW_API_KEY: 'N7Y8XFqU5Ve7p4Qpa6drzQtSbPwjCLr2',
     VISUALCROSSING_KEY: 'T8RG3TG9QTAGUB8935AJXLKDH',
+    GEMINI_API_KEY: 'AIzaSyBaJIJyp4e2BLzHlC_a6yHopYJw5835x50',
     TOTAL_SOURCES: 5 // OpenWeather, Open-Meteo, WeatherAPI, Tomorrow.io, VisualCrossing
 };
 
@@ -658,6 +660,93 @@ function enrichExtendedForecasts(dailyWeatherArray, allSources) {
 // ========== CONFIDENCE CALCULATION ==========
 // Deterministic formula: lower stdDev ALWAYS = higher confidence for same day.
 // Further dates amplify stdDev impact. Missing APIs penalize.
+// ========== HOURLY FORECAST FOR AI TOOL ==========
+// Uses One Call 3.0 hourly (within 48 h) or Open-Meteo hourly (up to 16 days)
+async function fetchHourlyForCity(cityName, date) {
+    // Geocode
+    const geoUrl = `${CONFIG.OPENWEATHER_BASE_URL}/geo/1.0/direct?q=${encodeURIComponent(cityName)}&limit=1&appid=${CONFIG.OPENWEATHER_API_KEY}`;
+    const geoResp = await fetch(geoUrl);
+    if (!geoResp.ok) throw new Error(`Geocoding failed for ${cityName}`);
+    const geoData = await geoResp.json();
+    if (!geoData[0]) throw new Error(`City not found: ${cityName}`);
+    const { lat, lon } = geoData[0];
+    const resolvedCity = geoData[0].name + (geoData[0].country ? `, ${geoData[0].country}` : '');
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const targetDate = new Date(date);
+    const daysAhead = Math.floor((targetDate - today) / (1000 * 60 * 60 * 24));
+
+    const hours = [];
+
+    if (daysAhead <= 1) {
+        // ---- One Call 3.0 hourly (rich data: temp, description, wind, humidity, pop) ----
+        try {
+            const url = `${CONFIG.OPENWEATHER_BASE_URL}/data/3.0/onecall?lat=${lat}&lon=${lon}&appid=${CONFIG.OPENWEATHER_API_KEY}&units=metric&exclude=minutely,daily,alerts`;
+            const resp = await fetch(url);
+            if (resp.ok) {
+                const data = await resp.json();
+                const tzOffset = data.timezone_offset || 0;
+                (data.hourly || []).forEach(h => {
+                    const localMs = (h.dt + tzOffset) * 1000;
+                    const localDate = new Date(localMs).toISOString().split('T')[0];
+                    if (localDate !== date) return;
+                    const localHour = new Date(localMs).getUTCHours();
+                    hours.push({
+                        hour: String(localHour).padStart(2, '0') + ':00',
+                        temp: Math.round(h.temp) + '°C',
+                        feelsLike: Math.round(h.feels_like) + '°C',
+                        condition: h.weather?.[0]?.main || null,
+                        description: h.weather?.[0]?.description || null,
+                        humidity: h.humidity != null ? h.humidity + '%' : null,
+                        windSpeed: h.wind_speed != null ? Math.round(h.wind_speed) + ' m/s' : null,
+                        precipProb: h.pop != null ? Math.round(h.pop * 100) + '%' : null
+                    });
+                });
+            }
+        } catch (e) {
+            console.error('One Call hourly error:', e.message);
+        }
+    }
+
+    // If One Call gave nothing (or date is beyond 48 h), fall back to Open-Meteo hourly
+    if (hours.length === 0 && daysAhead <= 15) {
+        try {
+            const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`
+                + `&hourly=temperature_2m,apparent_temperature,weathercode,windspeed_10m,relativehumidity_2m,precipitation_probability`
+                + `&start_date=${date}&end_date=${date}&timezone=auto`;
+            const resp = await fetch(url);
+            if (resp.ok) {
+                const data = await resp.json();
+                if (data.hourly && data.hourly.time) {
+                    data.hourly.time.forEach((timeStr, i) => {
+                        const hour = timeStr.split('T')[1] || timeStr.slice(-5);
+                        const wmo = wmoCodeToCondition(data.hourly.weathercode?.[i]);
+                        hours.push({
+                            hour: hour.slice(0, 5),
+                            temp: data.hourly.temperature_2m?.[i] != null ? Math.round(data.hourly.temperature_2m[i]) + '°C' : null,
+                            feelsLike: data.hourly.apparent_temperature?.[i] != null ? Math.round(data.hourly.apparent_temperature[i]) + '°C' : null,
+                            condition: wmo ? wmo.condition : null,
+                            description: null,
+                            humidity: data.hourly.relativehumidity_2m?.[i] != null ? data.hourly.relativehumidity_2m[i] + '%' : null,
+                            windSpeed: data.hourly.windspeed_10m?.[i] != null ? Math.round(data.hourly.windspeed_10m[i]) + ' km/h' : null,
+                            precipProb: data.hourly.precipitation_probability?.[i] != null ? data.hourly.precipitation_probability[i] + '%' : null
+                        });
+                    });
+                }
+            }
+        } catch (e) {
+            console.error('Open-Meteo hourly error:', e.message);
+        }
+    }
+
+    if (hours.length === 0) {
+        return { error: `Hourly data not available for ${resolvedCity} on ${date}. Hourly forecasts are only available up to ~16 days from today.` };
+    }
+
+    return { city: resolvedCity, date, source: daysAhead <= 1 ? 'OpenWeatherMap' : 'Open-Meteo', hours };
+}
+
 function calculateConfidence(allSources, startDate, days) {
     const confidenceByDate = {};
 
@@ -744,6 +833,188 @@ function calculateConfidence(allSources, startDate, days) {
     return confidenceByDate;
 }
 
+// AI Chat endpoint
+app.post('/api/ai/chat', async (req, res) => {
+    try {
+        const { message, history = [], tripContext, weatherContext } = req.body;
+
+        const genAI = new GoogleGenerativeAI(CONFIG.GEMINI_API_KEY);
+
+        const tools = [{
+            functionDeclarations: [
+                {
+                    name: 'get_weather_for_city',
+                    description: 'Fetch a weather forecast for any city over a given date range. Use this when the user asks about weather for a city not already in their trip, or needs fresh data for specific dates.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            city: { type: 'STRING', description: 'The city name to look up (e.g. "Tokyo", "Paris")' },
+                            startDate: { type: 'STRING', description: 'Start date in YYYY-MM-DD format' },
+                            days: { type: 'INTEGER', description: 'Number of days to fetch (1–14)' }
+                        },
+                        required: ['city', 'startDate', 'days']
+                    }
+                },
+                {
+                    name: 'get_hourly_forecast',
+                    description: 'Fetch a full 24-hour breakdown for a specific city and date. Use this when the user asks about hourly temperatures, what time of day will be warmest/coldest/wettest, or anything requiring hour-by-hour detail.',
+                    parameters: {
+                        type: 'OBJECT',
+                        properties: {
+                            city: { type: 'STRING', description: 'The city name (e.g. "London")' },
+                            date: { type: 'STRING', description: 'The date to get hourly data for, in YYYY-MM-DD format' }
+                        },
+                        required: ['city', 'date']
+                    }
+                }
+            ]
+        }];
+
+        const today = new Date().toISOString().split('T')[0];
+// This is how the ai will respond to the user, so you have to tell it all the information it needs, and make sure it's cheerful (dont make it evil hahahahahhaha)
+        let systemInstruction = `You are a friendly and concise AI travel assistant inside a weather planning app.
+You help users plan trips by answering questions about weather, what to pack, suitable clothing, activities, and travel tips.
+Always ground your answers in the actual weather data provided or fetched.
+Today's date is ${today}.
+Temperatures in the weather data are in Celsius.
+If the user asks about a city not in their trip, use the get_weather_for_city tool to fetch data before answering.
+Keep answers practical and conversational, no bullet-point overload unless listing items makes sense.
+
+--- HOW FORECAST CONFIDENCE WORKS ---
+Every forecast day has a confidence score (10–99%) shown as a coloured badge in the app.
+The score is calculated by cross-referencing up to 5 independent weather APIs:
+  1. OpenWeatherMap (One Call 3.0)
+  2. Open-Meteo
+  3. WeatherAPI.com
+  4. Tomorrow.io
+  5. Visual Crossing
+
+The score is reduced by three factors:
+  1. DISAGREEMENT (stdDev): How spread out the temperature predictions are across sources.
+     The further into the future, the more disagreement is penalised.
+     Formula contribution: stdDev × 6 × (1 + daysAhead × 0.12)
+  2. TIME DECAY: A flat −1.5% per day into the future. Further out = less reliable.
+  3. MISSING SOURCES: −3% for each API that did not return data for that day (out of 5).
+
+If only 1 source has data, confidence is capped at 55% and decays at 2.5% per day.
+If no sources have data, confidence is null (shown as "—" in the app).
+
+Colour coding in the UI: green ≈ 80%+, yellow ≈ 50–79%, red < 50%.
+
+When a user asks about confidence, explain it in plain English. Examples:
+- "Day X has 74% confidence — all 5 services broadly agree, but it's 6 days away so some uncertainty remains."
+- "Day X is only 35% confident — it's 12 days out and the services disagree by 5°C on temperature."
+The actual per-day confidence numbers are in the weather context below under the "confidence" field.
+
+The app itself actually works by giving the user morning, afternoon, evening and night temperatures for each day.
+If a user asks for hourly temperatures (e.g. "what time will it be warmest?", "will it rain at 3pm?", "give me an hourly breakdown"),
+use the get_hourly_forecast tool to fetch real hour-by-hour data for that city and date — don't guess from the daily intervals.
+Hourly data is available for dates up to ~16 days from today.
+Be cheerful and kind and practical, but don't lie to them to make them happy.`;
+
+        if (tripContext && tripContext.cities && tripContext.cities.length > 0) {
+            systemInstruction += `\n\n--- USER'S CURRENT TRIP ---\n${JSON.stringify(tripContext, null, 2)}`;
+        }
+
+        if (weatherContext && weatherContext.length > 0) {
+            // Build a compact summary so we don't blow the context window
+            const compactWeather = weatherContext.map(cw => ({
+                city: cw.city,
+                startDate: cw.startDate,
+                days: cw.days,
+                forecast: (cw.dailyWeatherArray || []).map(d => {
+                    const conf = cw.confidenceByDate && cw.confidenceByDate[d.date];
+                    return {
+                        date: d.date,
+                        condition: d.condition,
+                        morn: d.tempMorn != null ? Math.round(d.tempMorn) + '°C' : null,
+                        afternoon: d.tempAfternoon != null ? Math.round(d.tempAfternoon) + '°C' : null,
+                        evening: d.tempEvening != null ? Math.round(d.tempEvening) + '°C' : null,
+                        night: d.tempNight != null ? Math.round(d.tempNight) + '°C' : null,
+                        confidence: conf ? {
+                            score: conf.confidence != null ? conf.confidence + '%' : null,
+                            sources: conf.sources + '/5',
+                            sourceNames: conf.sourceNames,
+                            stdDev: conf.stdDev != null ? conf.stdDev + '°C spread' : null,
+                            daysAhead: conf.daysAhead
+                        } : null
+                    };
+                })
+            }));
+            systemInstruction += `\n\n--- LOADED WEATHER DATA ---\n${JSON.stringify(compactWeather, null, 2)}`;
+        }
+
+        const model = genAI.getGenerativeModel({
+            model: 'gemini-2.5-flash',
+            tools,
+            systemInstruction
+        });
+
+        // Convert history to Gemini format
+        const geminiHistory = history.map(h => ({
+            role: h.role === 'user' ? 'user' : 'model',
+            parts: [{ text: h.content }]
+        }));
+
+        const chat = model.startChat({ history: geminiHistory });
+
+        // Send message and handle function calls in a loop
+        let result = await chat.sendMessage(message);
+        let response = result.response;
+
+        let maxIter = 5;
+        while (maxIter-- > 0) {
+            const parts = response.candidates?.[0]?.content?.parts || [];
+            const fnCallParts = parts.filter(p => p.functionCall);
+            if (fnCallParts.length === 0) break;
+
+            const functionResults = [];
+            for (const part of fnCallParts) {
+                const { name, args } = part.functionCall;
+                let fnResult;
+                try {
+                    if (name === 'get_weather_for_city') {
+                        const days = Math.min(Math.max(1, parseInt(args.days) || 3), 14);
+                        const weatherData = await fetchWeatherForCity(args.city, args.startDate, days);
+                        fnResult = {
+                            city: weatherData.city,
+                            startDate: weatherData.startDate,
+                            days: weatherData.days,
+                            forecast: (weatherData.dailyWeatherArray || []).map(d => ({
+                                date: d.date,
+                                condition: d.condition,
+                                morn: d.tempMorn != null ? Math.round(d.tempMorn) + '°C' : null,
+                                afternoon: d.tempAfternoon != null ? Math.round(d.tempAfternoon) + '°C' : null,
+                                evening: d.tempEvening != null ? Math.round(d.tempEvening) + '°C' : null,
+                                night: d.tempNight != null ? Math.round(d.tempNight) + '°C' : null
+                            }))
+                        };
+                    } else if (name === 'get_hourly_forecast') {
+                        fnResult = await fetchHourlyForCity(args.city, args.date);
+                    } else {
+                        fnResult = { error: 'Unknown function: ' + name };
+                    }
+                } catch (e) {
+                    fnResult = { error: e.message };
+                }
+                functionResults.push({
+                    functionResponse: { name, response: fnResult }
+                });
+            }
+
+            result = await chat.sendMessage(functionResults);
+            response = result.response;
+        }
+
+        const text = response.text();
+        res.json({ reply: text });
+
+    } catch (error) {
+        console.error('AI chat error:', error);
+        res.status(500).json({ error: 'AI chat failed: ' + (error.message || 'Unknown error') });
+    }
+});
+
 // Start server with EADDRINUSE handling
 const server = app.listen(PORT, () => {
     console.log(`Weather App Backend running on http://localhost:${PORT}`);
@@ -754,6 +1025,7 @@ const server = app.listen(PORT, () => {
     console.log('  POST /api/trips      - Save a trip');
     console.log('  GET  /api/trips/:id  - Get a specific trip');
     console.log('  DELETE /api/trips/:id - Delete a trip');
+    console.log('  POST /api/ai/chat    - AI travel assistant chat');
 });
 
 server.on('error', (err) => {
