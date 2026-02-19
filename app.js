@@ -716,7 +716,14 @@ function appendMessage(role, text) {
     const messages = document.getElementById('ai-messages');
     const div = document.createElement('div');
     div.className = `ai-msg ${role}`;
-    div.textContent = text;
+    // Strip markdown formatting the AI occasionally produces despite instructions
+    const clean = text
+        .replace(/\*\*(.+?)\*\*/g, '$1')   // **bold** → plain
+        .replace(/\*(.+?)\*/g, '$1')        // *italic* → plain
+        .replace(/^#{1,6}\s+/gm, '')        // ## Heading → plain
+        .replace(/^[\*\-]\s+/gm, '')        // * item / - item → remove bullet marker
+        .replace(/\*/g, '');                // any remaining stray asterisks
+    div.textContent = clean;
     messages.appendChild(div);
     scrollChatToBottom();
     return div;
