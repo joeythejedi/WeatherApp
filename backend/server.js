@@ -28,6 +28,9 @@ app.use(express.static(path.join(__dirname, '..')));
 // In-memory storage for trips (replace with database later)
 let trips = [];
 
+// Gemini client — initialised once at startup, not on every request
+const genAI = new GoogleGenerativeAI(CONFIG.GEMINI_API_KEY);
+
 // Health check endpoint
 app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
@@ -837,8 +840,6 @@ function calculateConfidence(allSources, startDate, days) {
 app.post('/api/ai/chat', async (req, res) => {
     try {
         const { message, history = [], tripContext, weatherContext } = req.body;
-
-        const genAI = new GoogleGenerativeAI(CONFIG.GEMINI_API_KEY);
 
         const tools = [{
             functionDeclarations: [
