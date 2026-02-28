@@ -938,29 +938,46 @@ The app shows morning, afternoon, evening and night temperatures for each day.`;
 
         if (weatherContext && weatherContext.length > 0) {
             // Build a compact summary so we don't blow the context window
-            const compactWeather = weatherContext.map(cw => ({
-                city: cw.city,
-                startDate: cw.startDate,
-                days: cw.days,
-                forecast: (cw.dailyWeatherArray || []).map(d => {
-                    const conf = cw.confidenceByDate && cw.confidenceByDate[d.date];
-                    return {
-                        date: d.date,
-                        condition: d.condition,
-                        morn: d.tempMorn != null ? Math.round(d.tempMorn) + '°C' : null,
-                        afternoon: d.tempAfternoon != null ? Math.round(d.tempAfternoon) + '°C' : null,
-                        evening: d.tempEvening != null ? Math.round(d.tempEvening) + '°C' : null,
-                        night: d.tempNight != null ? Math.round(d.tempNight) + '°C' : null,
-                        confidence: conf ? {
-                            score: conf.confidence != null ? conf.confidence + '%' : null,
-                            sources: conf.sources + '/5',
-                            sourceNames: conf.sourceNames,
-                            stdDev: conf.stdDev != null ? conf.stdDev + '°C spread' : null,
-                            daysAhead: conf.daysAhead
-                        } : null
-                    };
-                })
-            }));
+            const compactWeather = weatherContext.map(cw => {
+                // Index forecast intervals by date for quick lookup
+                const forecastByDate = {};
+                (cw.forecasts || []).forEach(f => {
+                    if (!forecastByDate[f.date]) forecastByDate[f.date] = [];
+                    forecastByDate[f.date].push(f);
+                });
+
+                return {
+                    city: cw.city,
+                    startDate: cw.startDate,
+                    days: cw.days,
+                    forecast: (cw.dailyWeatherArray || []).map(d => {
+                        const conf = cw.confidenceByDate && cw.confidenceByDate[d.date];
+                        // Pull extra fields from any interval for this date
+                        const intervals = forecastByDate[d.date] || [];
+                        const any = intervals.find(f => f.humidity != null || f.wind != null || f.pressure != null || f.cloud != null) || {};
+                        const windKmh = any.wind != null ? Math.round(any.wind * 3.6) : null;
+                        return {
+                            date: d.date,
+                            condition: d.condition,
+                            morn: d.tempMorn != null ? Math.round(d.tempMorn) + '°C' : null,
+                            afternoon: d.tempAfternoon != null ? Math.round(d.tempAfternoon) + '°C' : null,
+                            evening: d.tempEvening != null ? Math.round(d.tempEvening) + '°C' : null,
+                            night: d.tempNight != null ? Math.round(d.tempNight) + '°C' : null,
+                            humidity: any.humidity != null ? any.humidity + '%' : null,
+                            wind: windKmh != null ? windKmh + ' km/h' : null,
+                            pressure: any.pressure != null ? any.pressure + ' hPa' : null,
+                            cloudCover: any.cloud != null ? any.cloud + '%' : null,
+                            confidence: conf ? {
+                                score: conf.confidence != null ? conf.confidence + '%' : null,
+                                sources: conf.sources + '/5',
+                                sourceNames: conf.sourceNames,
+                                stdDev: conf.stdDev != null ? conf.stdDev + '°C spread' : null,
+                                daysAhead: conf.daysAhead
+                            } : null
+                        };
+                    })
+                };
+            });
             systemInstruction += `\n\n--- LOADED WEATHER DATA ---\n${JSON.stringify(compactWeather, null, 2)}`;
         }
 
