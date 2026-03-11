@@ -799,7 +799,7 @@ function calculateConfidence(allSources, startDate, days) {
             // 3. Missing source penalty: -7.5% per missing API (out of 5 total)
             const missingPenalty = (CONFIG.TOTAL_SOURCES - temps.length) * 7.5;
 
-            const confidence = Math.max(5, Math.min(100, Math.round(100 - agreementPenalty - timePenalty - missingPenalty)));
+            const confidence = Math.max(5, Math.min(99, Math.round(100 - agreementPenalty - timePenalty - missingPenalty)));
 
             confidenceByDate[dateStr] = {
                 confidence,
