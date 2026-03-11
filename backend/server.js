@@ -799,7 +799,7 @@ function calculateConfidence(allSources, startDate, days) {
             // 3. Missing source penalty: -3% per missing API (out of 5 total)
             const missingPenalty = (CONFIG.TOTAL_SOURCES - temps.length) * 3;
 
-            const confidence = Math.max(10, Math.min(99, Math.round(98 - agreementPenalty - timePenalty - missingPenalty)));
+            const confidence = Math.max(5, Math.min(100, Math.round(100 - agreementPenalty - timePenalty - missingPenalty)));
 
             confidenceByDate[dateStr] = {
                 confidence,
@@ -811,7 +811,7 @@ function calculateConfidence(allSources, startDate, days) {
             };
         } else if (temps.length === 1) {
             // Single source: inherently lower confidence, decays faster with time
-            const confidence = Math.max(10, Math.min(55, Math.round(50 - daysAhead * 2.5)));
+            const confidence = Math.max(1, Math.min(50, Math.round(55 - daysAhead * 2.5)));
 
             confidenceByDate[dateStr] = {
                 confidence,
