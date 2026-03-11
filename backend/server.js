@@ -794,10 +794,10 @@ function calculateConfidence(allSources, startDate, days) {
             const agreementPenalty = stdDev * 6 * distanceMultiplier;
 
             // 2. Time decay: flat penalty per day ahead
-            const timePenalty = daysAhead * 1.5;
+            const timePenalty = daysAhead * 0.5;
 
-            // 3. Missing source penalty: -3% per missing API (out of 5 total)
-            const missingPenalty = (CONFIG.TOTAL_SOURCES - temps.length) * 3;
+            // 3. Missing source penalty: -7.5% per missing API (out of 5 total)
+            const missingPenalty = (CONFIG.TOTAL_SOURCES - temps.length) * 7.5;
 
             const confidence = Math.max(5, Math.min(100, Math.round(100 - agreementPenalty - timePenalty - missingPenalty)));
 
