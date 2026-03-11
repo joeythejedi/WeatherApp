@@ -108,7 +108,16 @@ function showCityError(message) {
     setTimeout(() => { if (errorDiv.parentNode) errorDiv.remove(); }, 5000);
 }
 
-// Remove any existing error or suggestion prompts
+function showCityWarning(message) {
+    clearCityPrompts();
+    const warnDiv = document.createElement('div');
+    warnDiv.className = 'city-warning-msg';
+    warnDiv.textContent = message;
+    cityInputSection.querySelector('.input-group').after(warnDiv);
+    setTimeout(() => { if (warnDiv.parentNode) warnDiv.remove(); }, 5000);
+}
+
+// Remove any existing error or suggestion prompts (not warnings — those auto-expire)
 function clearCityPrompts() {
     document.querySelectorAll('.city-error-msg, .city-suggestion-msg').forEach(el => el.remove());
 }
@@ -137,7 +146,14 @@ async function handleAddCity() {
     const rawCityName = cityInput.value.trim();
     // Capitalize first letter of each word
     const cityName = rawCityName.replace(/\b\w/g, c => c.toUpperCase());
-    const days = parseInt(cityDays.value) || 3;
+    let days = parseInt(cityDays.value) || 3;
+
+    // Cap days at 30
+    if (days > 30) {
+        showCityWarning(`That's a lot of days! Capping to the maximum of 30 days and searching instead.`);
+        days = 30;
+        cityDays.value = 30;
+    }
     
     if (!cityName) {
         alert('Please enter a city name');
@@ -291,7 +307,7 @@ function renderCityList() {
             <div class="city-dates">
                 <span class="date-range">${formatDate(city.startDate)} → ${formatDate(city.endDate)}</span>
                 <label>Days: 
-                    <input type="number" min="1" max="14" value="${city.days}" 
+                    <input type="number" min="1" max="30" value="${city.days}" 
                            onchange="handleCityDaysChange(${idx}, this.value)" class="days-input">
                 </label>
             </div>
@@ -566,6 +582,25 @@ function renderCityWeatherCard(cityWeather, index) {
                 }
                 return '';
             }).join('');
+
+            // Build more-info panel from first interval that has the data
+            const anyInterval = intervals.find(f => f.humidity != null || f.wind != null || f.pressure != null || f.cloud != null);
+            let moreInfoHtml = '';
+            if (anyInterval) {
+                const windKmh = anyInterval.wind != null ? Math.round(anyInterval.wind * 3.6) : null;
+                const rows = [
+                    anyInterval.humidity != null  ? `<div class="more-info-row"><span class="more-info-icon">💧</span><span class="more-info-label">Humidity</span><span class="more-info-value">${anyInterval.humidity}%</span></div>` : '',
+                    windKmh != null               ? `<div class="more-info-row"><span class="more-info-icon">💨</span><span class="more-info-label">Wind</span><span class="more-info-value">${windKmh} km/h</span></div>` : '',
+                    anyInterval.cloud != null     ? `<div class="more-info-row"><span class="more-info-icon">☁️</span><span class="more-info-label">Cloud cover</span><span class="more-info-value">${anyInterval.cloud}%</span></div>` : '',
+                    anyInterval.pressure != null  ? `<div class="more-info-row"><span class="more-info-icon">🔽</span><span class="more-info-label">Pressure</span><span class="more-info-value">${anyInterval.pressure} hPa</span></div>` : '',
+                ].filter(Boolean).join('');
+                if (rows) {
+                    moreInfoHtml = `
+                        <div class="more-info-panel">${rows}</div>
+                        <button class="more-info-btn" aria-expanded="false" aria-label="Toggle more weather info">More info <span class="more-info-arrow">▾</span></button>
+                    `;
+                }
+            }
             
             // Calculate average temp for color-coding when no daily match
             const temps = intervals.filter(f => f.temp !== null).map(f => f.temp);
@@ -585,6 +620,7 @@ function renderCityWeatherCard(cityWeather, index) {
                         ${dailyInfo}
                     </div>
                     <div class="intervals">${intervalsHtml}</div>
+                    ${moreInfoHtml}
                 </div>
             `;
         }).join('');
@@ -605,6 +641,16 @@ function renderCityWeatherCard(cityWeather, index) {
     `;
 }
 
+// More-info toggle — event delegation on weather display
+document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.more-info-btn');
+    if (!btn) return;
+    const card = btn.closest('.day-forecast');
+    if (!card) return;
+    const isOpen = card.classList.toggle('more-info-open');
+    btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+});
+
 // Initialize the app when DOM is loaded
 document.addEventListener('DOMContentLoaded', init);
 
@@ -615,6 +661,57 @@ document.addEventListener('DOMContentLoaded', init);
 let chatOpen = false;
 let chatHistory = []; // { role: 'user'|'assistant', content: string }
 let chatWelcomed = false;
+
+// Suggestion chip pools — cycled after each AI reply
+const SUGGESTION_POOL = [
+    ['What should I pack?', 'Will it rain?', 'Best outdoor activities?', 'Temperature range?'],
+    ['Do I need an umbrella?', 'Is it cold or warm?', 'What shoes to bring?', 'Evening weather?'],
+    ['Good weather for sightseeing?', 'Will it be windy?', 'Any storms expected?', 'Need a jacket?'],
+    ['Beach weather?', 'Good for hiking?', 'What to wear during the day?', 'Packing tips?'],
+];
+
+const SUGGESTIONS_WITH_CITIES = [
+    'What should I pack?',
+    'Will it rain?',
+    'Best activities for the weather?',
+    'Do I need an umbrella?',
+];
+
+const SUGGESTIONS_NO_CITIES = [
+    'What should I pack for Tokyo?',
+    'Is London rainy in summer?',
+    'Best time to visit Paris?',
+    'Rainy season in Bali?',
+];
+
+let suggestionPoolIndex = 0;
+
+function renderSuggestions(chips) {
+    const container = document.getElementById('ai-suggestions');
+    container.innerHTML = '';
+    chips.forEach(text => {
+        const btn = document.createElement('button');
+        btn.className = 'ai-suggestion-chip';
+        btn.type = 'button';
+        btn.textContent = text;
+        btn.addEventListener('click', () => {
+            clearSuggestions();
+            handleChatSend(text);
+        });
+        container.appendChild(btn);
+    });
+}
+
+function clearSuggestions() {
+    const container = document.getElementById('ai-suggestions');
+    if (container) container.innerHTML = '';
+}
+
+function showNextSuggestions() {
+    const set = SUGGESTION_POOL[suggestionPoolIndex % SUGGESTION_POOL.length];
+    suggestionPoolIndex++;
+    renderSuggestions(set);
+}
 
 function initAIChat() {
     const agentBtn = document.getElementById('ai-agent-btn');
@@ -651,6 +748,7 @@ function toggleChat() {
                 ? `Hi! I'm your AI travel assistant. I can see your trip to ${trip.cities.map(c => c.name).join(', ')}. Ask me what to pack, how windy it'll be, whether you'll need an umbrella, activity suggestions, and more!`
                 : `Hi! I'm your AI travel assistant. Once you add cities to your trip I can give you personalised packing and activity advice — but you can also ask me about the weather in any city right now!`;
             appendMessage('assistant', welcome);
+            renderSuggestions(trip.cities.length > 0 ? SUGGESTIONS_WITH_CITIES : SUGGESTIONS_NO_CITIES);
         }
 
         scrollChatToBottom();
@@ -668,6 +766,7 @@ async function handleChatSend(message) {
     const inputEl = document.getElementById('ai-input');
     sendBtn.disabled = true;
     inputEl.disabled = true;
+    clearSuggestions();
 
     const typingEl = showTypingIndicator();
 
@@ -694,12 +793,14 @@ async function handleChatSend(message) {
         if (!response.ok) {
             const err = await response.json().catch(() => ({}));
             appendMessage('error', 'Sorry, something went wrong: ' + (err.error || response.statusText));
+            showNextSuggestions();
         } else {
             const data = await response.json();
             appendMessage('assistant', data.reply);
             // Update history
             chatHistory.push({ role: 'user', content: message });
             chatHistory.push({ role: 'assistant', content: data.reply });
+            showNextSuggestions();
         }
     } catch (err) {
         typingEl.remove();
