@@ -14,6 +14,8 @@ body {
 .container {
     max-width: 1200px;
     margin: 0 auto;
+    width: 100%;
+    overflow-x: hidden;
 }
 
 header {
@@ -194,20 +196,67 @@ header h1 {
 }
 
 @media (max-width: 768px) {
+    body {
+        padding: 10px;
+    }
+
     header h1 {
-        font-size: 2rem;
+        font-size: 1.6rem;
     }
-    
+
     .subtitle {
-        font-size: 1rem;
+        font-size: 0.9rem;
     }
-    
+
+    .input-section,
+    .weather-section {
+        padding: 15px;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+
     .input-group {
         flex-direction: column;
     }
-    
+
     .forecast-grid {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: 1fr;
+    }
+
+    .day-forecast {
+        padding: 12px;
+    }
+
+    .day-forecast .temp {
+        font-size: 1.5rem;
+    }
+
+    .confidence-badge {
+        width: 44px;
+        height: 44px;
+    }
+
+    .confidence-label {
+        font-size: 0.4rem;
+    }
+
+    .confidence-value {
+        font-size: 0.7rem;
+    }
+
+    .confidence-tooltip {
+        right: -4px;
+        min-width: 160px;
+        font-size: 0.75rem;
+    }
+
+    .city-weather-header h3 {
+        font-size: 1.1rem;
+    }
+
+    .trip-setup-row {
+        flex-direction: column;
+        align-items: flex-start;
     }
 }
 
@@ -449,6 +498,7 @@ header h1 {
     gap: 10px;
     margin-bottom: 10px;
     flex-wrap: wrap;
+    padding-right: 65px;
 }
 
 .daily-overview {
@@ -674,17 +724,30 @@ header h1 {
 }
 
 @media (max-width: 600px) {
+    body {
+        padding: 8px;
+    }
+
     .summary-info {
         flex-direction: column;
         gap: 10px;
     }
-    
+
     .city-dates {
         padding-left: 0;
     }
-    
+
     .intervals {
         grid-template-columns: repeat(2, 1fr);
+    }
+
+    .city-header {
+        flex-wrap: wrap;
+    }
+
+    .city-suggestion-msg {
+        flex-direction: column;
+        align-items: flex-start;
     }
 }
 
