@@ -905,7 +905,7 @@ FORMATTING RULES — follow these strictly:
 - Do NOT use brackets (parentheses) to add asides or clarifications inside sentences. If the information is worth saying, say it as part of the sentence. If it is not worth saying, leave it out entirely.
 
 --- HOW FORECAST CONFIDENCE WORKS ---
-Every forecast day has a confidence score (10–99%) shown as a coloured badge in the app.
+Every forecast day has a confidence score (5–99%) shown as a coloured badge in the app.
 The score is calculated by cross-referencing up to 5 independent weather APIs:
   1. OpenWeatherMap (One Call 3.0)
   2. Open-Meteo
@@ -917,10 +917,10 @@ The score is reduced by three factors:
   1. DISAGREEMENT (stdDev): How spread out the temperature predictions are across sources.
      The further into the future, the more disagreement is penalised.
      Formula contribution: stdDev × 6 × (1 + daysAhead × 0.12)
-  2. TIME DECAY: A flat −1.5% per day into the future. Further out = less reliable.
-  3. MISSING SOURCES: −3% for each API that did not return data for that day (out of 5).
+    2. TIME DECAY: A flat −0.5% per day into the future. Further out = less reliable.
+    3. MISSING SOURCES: −7.5% for each API that did not return data for that day (out of 5).
 
-If only 1 source has data, confidence is capped at 55% and decays at 2.5% per day.
+If only 1 source has data, confidence is capped at 50% and decays at 2.5% per day.
 If no sources have data, confidence is null (shown as "—" in the app).
 
 Colour coding in the UI: green ≈ 80%+, yellow ≈ 50–79%, red < 50%.
