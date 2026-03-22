@@ -6,6 +6,11 @@ const CONFIG = {
     TOTAL_SOURCES: 5 // Must match backend CONFIG.TOTAL_SOURCES
 };
 
+const API_BASE_URL = (() => {
+    const base = (CONFIG.BACKEND_URL || '').replace(/\/+$/, '');
+    return base.endsWith('/api') ? base : `${base}/api`;
+})();
+
 // Trip state - now represents ONE continuous trip
 let trip = {
     startDate: null,
@@ -177,7 +182,7 @@ async function handleAddCity() {
         addCityBtn.disabled = true;
         addCityBtn.textContent = 'Checking...';
         
-        const validateResp = await fetch(`${CONFIG.BACKEND_URL}/validate-city?name=${encodeURIComponent(cityName)}`);
+        const validateResp = await fetch(`${API_BASE_URL}/validate-city?name=${encodeURIComponent(cityName)}`);
         const validateData = await validateResp.json();
         
         if (!validateData.valid) {
@@ -351,7 +356,7 @@ async function fetchWeatherForAllCities() {
 
 // Fetch weather from backend API
 async function fetchWeatherFromBackend() {
-    const response = await fetch(`${CONFIG.BACKEND_URL}/weather`, {
+    const response = await fetch(`${API_BASE_URL}/weather`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ trip })
@@ -777,7 +782,7 @@ async function handleChatSend(message) {
     } : null;
 
     try {
-        const response = await fetch(`${CONFIG.BACKEND_URL}/ai/chat`, {
+        const response = await fetch(`${API_BASE_URL}/ai/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
