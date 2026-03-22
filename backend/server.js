@@ -7,14 +7,26 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+const requiredEnvVars = [
+    'OPENWEATHER_API_KEY',
+    'WEATHERAPI_KEY',
+    'TOMORROW_API_KEY',
+    'VISUALCROSSING_KEY',
+    'GEMINI_API_KEY'
+];
+const missingEnvVars = requiredEnvVars.filter((key) => !process.env[key]);
+if (missingEnvVars.length > 0) {
+    console.warn(`[Config] Missing environment variables: ${missingEnvVars.join(', ')}`);
+}
+
 // Config
 const CONFIG = {
-    OPENWEATHER_API_KEY: '8d2c463d2e1b9f28ee20ee8ebc2686e0',
-    OPENWEATHER_BASE_URL: 'https://api.openweathermap.org',
-    WEATHERAPI_KEY: '9888dd9f61ef4496b01134611260602',
-    TOMORROW_API_KEY: 'N7Y8XFqU5Ve7p4Qpa6drzQtSbPwjCLr2',
-    VISUALCROSSING_KEY: 'T8RG3TG9QTAGUB8935AJXLKDH',
-    GEMINI_API_KEY: 'AIzaSyBaJIJyp4e2BLzHlC_a6yHopYJw5835x50',
+    OPENWEATHER_API_KEY: process.env.OPENWEATHER_API_KEY,
+    OPENWEATHER_BASE_URL: process.env.OPENWEATHER_BASE_URL,
+    WEATHERAPI_KEY: process.env.WEATHERAPI_KEY,
+    TOMORROW_API_KEY: process.env.TOMORROW_API_KEY,
+    VISUALCROSSING_KEY: process.env.VISUALCROSSING_KEY,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     TOTAL_SOURCES: 5 // OpenWeather, Open-Meteo, WeatherAPI, Tomorrow.io, VisualCrossing
 };
 
@@ -29,7 +41,7 @@ app.use(express.static(path.join(__dirname, '..')));
 let trips = [];
 
 // Gemini client — initialised once at startup, not on every request
-const genAI = new GoogleGenerativeAI(CONFIG.GEMINI_API_KEY);
+const genAI = CONFIG.GEMINI_API_KEY ? new GoogleGenerativeAI(CONFIG.GEMINI_API_KEY) : null;
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -840,6 +852,10 @@ function calculateConfidence(allSources, startDate, days) {
 app.post('/api/ai/chat', async (req, res) => {
     try {
         const { message, history = [], tripContext, weatherContext } = req.body;
+
+        if (!genAI) {
+            return res.status(503).json({ error: 'AI service is not configured. Missing GEMINI_API_KEY.' });
+        }
 
         const tools = [{
             functionDeclarations: [

@@ -26,6 +26,16 @@ Express.js backend for the Weather Planning App.
 
 The server will run on `http://localhost:3000`.
 
+## Environment Variables
+
+Set these variables in Render (or your local environment) before starting the backend:
+
+- `OPENWEATHER_API_KEY`
+- `WEATHERAPI_KEY`
+- `TOMORROW_API_KEY`
+- `VISUALCROSSING_KEY`
+- `GEMINI_API_KEY`
+
 ## API Endpoints
 
 | Method | Endpoint | Description |

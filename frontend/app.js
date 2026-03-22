@@ -1,7 +1,7 @@
 //logic for the app
 
 const CONFIG = {
-    BACKEND_URL: 'https://joeysweatherapp.onrender.com/',
+    BACKEND_URL: 'https://joeysweatherapp.onrender.com/api',
     USE_BACKEND: true,
     TOTAL_SOURCES: 5 // Must match backend CONFIG.TOTAL_SOURCES
 };
