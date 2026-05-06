@@ -1066,9 +1066,9 @@ The app shows morning, afternoon, evening and night temperatures for each day.`;
             text = await runChatWithModel(PRIMARY_MODEL);
         } catch (primaryErr) {
             const msg = primaryErr.message || '';
-            const isRateLimit = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota');
+            const isRateLimit = msg.includes('429') || msg.includes('503') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('quota');
             if (isRateLimit) {
-                console.warn(`[AI] ${PRIMARY_MODEL} rate-limited, falling back to ${FALLBACK_MODEL}`);
+                console.warn(`[AI] ${PRIMARY_MODEL} busy/unavailable, falling back to ${FALLBACK_MODEL}`);
                 text = await runChatWithModel(FALLBACK_MODEL);
             } else {
                 throw primaryErr;
