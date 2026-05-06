@@ -2,6 +2,9 @@ WeatherApp
 
 This repository is for me to build my weather app, for my dissertation.
 
+CLICK THIS LINK TO VIEW THE PROJECT
+https://joeysweatherapp.netlify.app/
+
 **Overview**
 
 A simple and elegant weather planning application that allows you to:
