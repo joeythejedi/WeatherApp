@@ -1059,8 +1059,8 @@ The app shows morning, afternoon, evening and night temperatures for each day.`;
         }
 
         // Try primary model, fall back to gemini-2.5-flash on rate-limit errors
-        const PRIMARY_MODEL = 'gemini-1.5-flash'
-        const FALLBACK_MODEL = 'gemini-1.5-pro'
+        const PRIMARY_MODEL = 'gemini-2.5-flash'
+        const FALLBACK_MODEL = 'gemini-2.5-flash-lite'
         let text;
         try {
             text = await runChatWithModel(PRIMARY_MODEL);
