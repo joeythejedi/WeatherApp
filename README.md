@@ -3,7 +3,7 @@ WeatherApp
 This repository is for me to build my weather app, for my dissertation.
 
 CLICK THIS LINK TO VIEW THE PROJECT
-https://joeysweatherapp.netlify.app/
+https://joeysweatherapp.netlify.app/ (It will take a minute to load on first request)
 
 **Overview**
 
@@ -34,9 +34,7 @@ app.js - Application logic and API integration
 
 current Features
 
-Add multiple cities
-
-Remove cities easily
+Add and remove multiple cities
 
 Multi-day forecast display
 
@@ -44,32 +42,24 @@ Responsive design (works on mobile and desktop)
 
 Clean and simple UI
 
-Easy to edit and customize
+Confindence score (for how accurate the weather will be each day)
 
-Clear placeholder for API integration
+integrated AI to help with trip planning
 
-Customization
+
 
 The app is designed to be easy to edit:
 
 Colors: Edit the gradient and color values in styles.css
 
-Number of days: Change FORECAST_DAYS in the CONFIG object in app.js
-
-Layout: Modify the grid settings in the .forecast-grid class in styles.css
-
 Text: Update any labels or headings directly in index.html
 
-Browser Compatibility
+AI instructions: Go to the backend and changes it
 
-Works in all modern browsers:
+The API calls are harder to edit because they are hidden from user and stored securely in Render
 
-Chrome
 
-Firefox
+Works in all modern browsers and devices:
 
-Safari
-
-Edge
 
 No build process or dependencies required!
